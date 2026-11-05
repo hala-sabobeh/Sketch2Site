@@ -171,53 +171,78 @@ class LLMClient:
             body["response_format"] = {"type": "json_object"}
         if self.cfg.provider == "ollama":
             url, headers = f"{self.cfg.ollama_base_url}/chat/completions", {}
-            body["model"] = models[0]
+            models = models[:1]
         else:
             url = f"{self.cfg.openrouter_base_url}/chat/completions"
             headers = {"Authorization": f"Bearer {self.cfg.openrouter_api_key}",
                        "HTTP-Referer": "http://localhost:5173", "X-Title": "Sketch2Site"}
-            if len(models) == 1:
-                body["model"] = models[0]
-            else:
-                body["models"] = models
+            if self.cfg.disable_reasoning:
+                body["reasoning"] = {"enabled": False}
 
         started = time.perf_counter()
         ok = False
         try:
-            async with self.http.stream("POST", url, headers=headers, json=body) as resp:
-                if resp.status_code != 200:
-                    detail = (await resp.aread()).decode(errors="replace")[:300]
-                    code = "rate_limited" if resp.status_code == 429 else "provider_error"
-                    raise LLMError(code, f"HTTP {resp.status_code}: {detail}")
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        event = json.loads(data)
-                    except ValueError:
-                        continue
-                    if "error" in event:
-                        err = event["error"]
-                        raise LLMError("provider_error", str(err.get("message", err) if isinstance(err, dict) else err))
-                    info.model = event.get("model") or info.model
-                    for choice in event.get("choices") or []:
-                        delta = (choice.get("delta") or {}).get("content")
-                        if delta:
-                            info.chunks.append(delta)
-                            yield delta
+            for position, model in enumerate(models):
+                try:
+                    async for delta in self._stream_one(url, headers, {**body, "model": model}, info):
+                        yield delta
+                    break
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    if info.chunks or position == len(models) - 1:
+                        raise LLMError("network", f"stream failed: {exc}") from exc
+                    log.warning("stream with %s failed before any output (%s), trying the next model", model, exc)
+                except LLMError as exc:
+                    if info.chunks or position == len(models) - 1:
+                        raise
+                    log.warning("stream with %s failed before any output (%s), trying the next model", model, exc)
             info.text = "".join(info.chunks)
             ok = bool(info.text.strip())
             if not ok:
                 raise LLMError("empty", "model returned an empty reply")
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise LLMError("network", f"stream failed: {exc}") from exc
         finally:
             self._record(task, info.model or ",".join(models), int((time.perf_counter() - started) * 1000), ok,
                          error=None if ok else "stream")
 
+
+    async def _stream_one(self, url: str, headers: dict, body: dict, info: StreamInfo) -> AsyncIterator[str]:
+        for _ in range(2):
+            retry = False
+            async with self.http.stream("POST", url, headers=headers, json=body) as resp:
+                if resp.status_code != 200:
+                    detail = (await resp.aread()).decode(errors="replace")[:300]
+                    if "reasoning" in body and "reasoning" in detail.lower():
+                        body = {k: v for k, v in body.items() if k != "reasoning"}
+                        retry = True
+                    else:
+                        code = "rate_limited" if resp.status_code == 429 else "provider_error"
+                        raise LLMError(code, f"HTTP {resp.status_code}: {detail}")
+                else:
+                    async for line in resp.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            event = json.loads(data)
+                        except ValueError:
+                            continue
+                        if "error" in event:
+                            err = event["error"]
+                            message = str(err.get("message", err) if isinstance(err, dict) else err)
+                            if "reasoning" in body and "reasoning" in message.lower() and not info.chunks:
+                                body = {k: v for k, v in body.items() if k != "reasoning"}
+                                retry = True
+                                break
+                            raise LLMError("provider_error", message)
+                        info.model = event.get("model") or info.model
+                        for choice in event.get("choices") or []:
+                            delta = (choice.get("delta") or {}).get("content")
+                            if delta:
+                                info.chunks.append(delta)
+                                yield delta
+            if not retry:
+                return
 
     async def _openrouter(self, models: list[str], messages: list[dict], temperature: float,
                           max_tokens: int, json_mode: bool = False) -> tuple[str, str]:
@@ -227,10 +252,13 @@ class LLMClient:
             "X-Title": "Sketch2Site",
         }
         url = f"{self.cfg.openrouter_base_url}/chat/completions"
+        no_reasoning = self.cfg.disable_reasoning
         while True:
             body: dict[str, Any] = {"messages": messages, "temperature": temperature, "max_tokens": max_tokens}
             if json_mode:
                 body["response_format"] = {"type": "json_object"}
+            if no_reasoning:
+                body["reasoning"] = {"enabled": False}
             if len(models) == 1:
                 body["model"] = models[0]
             else:
@@ -238,6 +266,9 @@ class LLMClient:
             try:
                 return await self._post_with_retries(url, headers, body)
             except LLMError as exc:
+                if no_reasoning and "reasoning" in str(exc).lower():
+                    no_reasoning = False
+                    continue
                 if json_mode and "response_format" in str(exc).lower():
                     json_mode = False
                     continue

@@ -104,7 +104,9 @@ The interface has a drawing canvas beside a live preview, with a chat panel belo
 
 **Incremental streaming.** Replies are streamed, and an incremental parser extracts each edit from the unfinished JSON as soon as it is complete. Edits are applied one at a time with a short interval, so the page builds up in visible steps even when a model delivers its whole reply in one burst. The wait before the first edit depends on the model and is shown in the chat.
 
-**Reliability for free models.** The client combines model fallback lists, retries with exponential backoff, removal of models that are no longer available, and a non-streaming fallback. If a reply is not valid JSON, the model is asked once to correct it. Valid non-streaming results are cached by input hash, and recent calls are logged with model, latency, and outcome at `GET /api/llm/calls`.
+**Low latency.** Reasoning is turned off for models that allow it, and streamed requests do not use provider JSON mode, because both delay output until the whole reply is ready. The first edit usually arrives within seconds. If a model requires reasoning, the request is retried with it on.
+
+**Reliability for free models.** The client tries the listed models in order when one fails before producing output, and combines this with retries with exponential backoff, removal of models that are no longer available, and a non-streaming fallback. If a reply is not valid JSON, the model is asked once to correct it. Valid non-streaming results are cached by input hash, and recent calls are logged with model, latency, and outcome at `GET /api/llm/calls`.
 
 **Conversation context.** Each request includes the page outline, current theme, and recent chat history, so follow-ups such as "make that section darker" refer to the current page.
 
@@ -183,9 +185,10 @@ python -m pytest
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Ollama endpoint |
 | `AI_ENABLED` | `true` | Turns AI features on or off |
 | `PUBLIC_PORT` | `8000` | Port used in published-site URLs |
+| `DISABLE_REASONING` | `true` | Turns model reasoning off for faster replies |
 | `DATABASE_URL` | local SQLite file | Database connection string |
 
-Model lists are in `backend/app/config.py`. By default, tasks use `openrouter/free`, which routes to an available free model. Free models change often, so speed and output quality can vary between runs.
+Model lists are in `backend/app/config.py`. For chat, the app tries `nvidia/nemotron-3.5-super-vl:free`, then `nvidia/nemotron-3-ultra-550b-a55b:free`, and then `deepseek/deepseek-v4-flash`. The last one is a low-cost paid model, used only when the free models fail or their daily limit is reached; a site build cost about $0.001 in testing. To stay free only, remove it from the list. In testing, a full site took about 6 to 12 seconds with the first model, compared with about 50 seconds or more with reasoning on. Model availability, speed, and quality can change over time.
 
 To run locally with Ollama, pull the models listed in `OLLAMA_MODELS` and set `PROVIDER=ollama`.
 

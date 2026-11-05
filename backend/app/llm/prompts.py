@@ -158,7 +158,8 @@ placeholder text such as "Your email" as its "text". Use the current year from t
 copyright line.
 8. Never say you did something you did not include in edits. Ask a question (is_question true, \
 edits []) only when the request cannot be acted on at all.
-9. Reply in the same language the user writes in (Arabic or English). Short and plain.
+9. Write "reply" in the language of the user's latest message: English for English, Arabic for \
+Arabic, regardless of earlier messages or these examples. Short and plain.
 10. Custom HTML must work in every theme and on phones. Use only the page variables for text, \
 background and border colors, never fixed colors. Use grids such as \
 repeat(auto-fit,minmax(220px,1fr)) and never fixed widths.

@@ -1,3 +1,4 @@
+import json
 import asyncio
 
 import httpx
@@ -89,3 +90,108 @@ def test_stream_parses_sse():
 
     parts, info = asyncio.run(run())
     assert parts == ['{"reply": ', '"hi"}'] and info.text == '{"reply": "hi"}' and info.model == "m1"
+
+
+async def _drain(client):
+    from app.llm.client import StreamInfo
+
+    info = StreamInfo()
+    return "".join([d async for d in client.stream("chat", [{"role": "user", "content": "hi"}], info)])
+
+
+STREAM_OK = 'data: {"model": "m", "choices": [{"delta": {"content": "ok"}}]}\n\ndata: [DONE]\n\n'
+
+
+def test_stream_turns_reasoning_off_and_names_one_model():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, text=STREAM_OK)
+
+    assert asyncio.run(_drain(_client(handler))) == "ok"
+    assert bodies[0]["reasoning"] == {"enabled": False}
+    assert bodies[0]["model"] and "models" not in bodies[0]
+
+
+def test_stream_retries_with_reasoning_when_a_model_requires_it():
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "reasoning" in body:
+            return httpx.Response(400, json={"error": {"message": "Reasoning is mandatory for this endpoint"}})
+        return httpx.Response(200, text=STREAM_OK)
+
+    assert asyncio.run(_drain(_client(handler))) == "ok"
+    assert len(bodies) == 2
+
+
+def test_complete_retries_with_reasoning_when_a_model_requires_it():
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "reasoning" in body:
+            return httpx.Response(400, json={"error": {"message": "Reasoning is mandatory for this endpoint"}})
+        return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": "ok"}}]})
+
+    client = _client(handler)
+    res = asyncio.run(client.complete("chat", [{"role": "user", "content": "hi"}], use_cache=False))
+    assert res.text == "ok" and len(bodies) == 2
+
+
+def test_stream_moves_to_the_next_model_when_one_fails_before_any_output(monkeypatch):
+    import app.config as mod
+
+    monkeypatch.setitem(mod.MODELS, "chat", ["first/model:free", "second/model:free"])
+    seen = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        seen.append(model)
+        if model == "first/model:free":
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
+        return httpx.Response(200, text=STREAM_OK)
+
+    assert asyncio.run(_drain(_client(handler))) == "ok"
+    assert seen == ["first/model:free", "second/model:free"]
+
+
+def test_stream_does_not_switch_models_after_output_has_started(monkeypatch):
+    import app.config as mod
+
+    monkeypatch.setitem(mod.MODELS, "chat", ["first/model:free", "second/model:free"])
+    partial = 'data: {"model": "m", "choices": [{"delta": {"content": "par"}}]}\n\ndata: {"error": {"message": "dropped"}}\n\n'
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["model"])
+        return httpx.Response(200, text=partial)
+
+    with pytest.raises(LLMError):
+        asyncio.run(_drain(_client(handler)))
+    assert seen == ["first/model:free"]
+
+
+def test_stream_retries_when_the_reasoning_error_arrives_inside_the_stream():
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "reasoning" in body:
+            return httpx.Response(200, text='data: {"error": {"message": "Reasoning is mandatory for this endpoint"}}\n\n')
+        return httpx.Response(200, text=STREAM_OK)
+
+    assert asyncio.run(_drain(_client(handler))) == "ok"
+    assert len(bodies) == 2
+
+
+def test_chat_models_prefer_free_and_end_with_a_paid_fallback():
+    from app.config import MODELS
+
+    chat = MODELS["chat"]
+    assert all(m.endswith(":free") for m in chat[:-1]) and not chat[-1].endswith(":free")

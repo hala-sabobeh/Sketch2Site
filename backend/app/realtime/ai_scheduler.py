@@ -112,7 +112,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     try:
         extractor = edit.EditStream()
         buffer = ""
-        async for delta in llm.stream("chat", messages, info, max_tokens=12000):
+        async for delta in llm.stream("chat", messages, info, max_tokens=12000, json_mode=False):
             buffer += delta
             ops = extractor.feed(buffer)
             if ops:

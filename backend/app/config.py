@@ -5,8 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 MODELS: dict[str, list[str]] = {
-    "vision": ["openrouter/free"],
-    "chat": ["openrouter/free"],
+    "vision": ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free"],
+    "chat": ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "deepseek/deepseek-v4-flash"],
 }
 
 OLLAMA_MODELS: dict[str, list[str]] = {
@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = 3
     ai_enabled: bool = True
     edit_pace_s: float = 0.35
+    disable_reasoning: bool = True
 
     frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

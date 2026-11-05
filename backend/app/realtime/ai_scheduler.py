@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from app.config import settings
 from app.llm.client import LLMError, StreamInfo, llm, parse_json
@@ -87,16 +88,23 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     applied = 0
     received = 0
 
+    last_shown = 0.0
+
     async def apply(ops: list[dict]) -> None:
-        nonlocal applied
-        async with session.lock:
-            current, _ = session.composed()
-            outcome = edit.apply_edits(ops, session.user_overlay, current)
-            if outcome.theme_id:
-                session.theme_id = outcome.theme_id
-            if outcome.applied:
-                applied += outcome.applied
-                await session.broadcast(session.preview_payload("preview.ai"))
+        nonlocal applied, last_shown
+        for op in ops:
+            wait = settings.edit_pace_s - (time.monotonic() - last_shown)
+            if wait > 0 and applied:
+                await asyncio.sleep(wait)
+            async with session.lock:
+                current, _ = session.composed()
+                outcome = edit.apply_edits([op], session.user_overlay, current)
+                if outcome.theme_id:
+                    session.apply_theme(outcome.theme_id)
+                if outcome.applied:
+                    applied += outcome.applied
+                    await session.broadcast(session.preview_payload("preview.ai"))
+                    last_shown = time.monotonic()
 
     info = StreamInfo()
     raw: dict | None = None

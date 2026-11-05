@@ -65,7 +65,7 @@ async def select_theme(project_id: str, body: SelectTheme) -> dict:
     if body.theme_id not in THEMES:
         raise HTTPException(422, "unknown theme")
     async with session.lock:
-        session.theme_id = body.theme_id
+        session.apply_theme(body.theme_id)
         version = session.create_version(f"Theme: {THEMES[body.theme_id]['label']}")
     await session.broadcast(session.preview_payload("preview.update"))
     await session.broadcast({"type": "theme.changed", "theme_id": body.theme_id})

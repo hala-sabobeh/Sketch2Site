@@ -9,3 +9,4 @@ _tmp = Path(tempfile.mkdtemp(prefix="sketch2site-test-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp / 'test.db').as_posix()}"
 os.environ["SITES_DIR"] = str(_tmp / "sites")
 os.environ["OPENROUTER_API_KEY"] = ""
+os.environ["EDIT_PACE_S"] = "0"

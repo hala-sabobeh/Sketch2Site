@@ -11,12 +11,12 @@ interface Props {
 export function StatusBadge({ conn, aiState, aiMessage, instantMs }: Props) {
   let dot = 'bg-emerald-500'
   let label = 'Ready'
-  let title = 'Describe what you want in the chat'
+  let title = 'Draw on the canvas or describe what you want in the chat'
 
   if (conn !== 'open') {
     dot = 'bg-stone-400 animate-pulse'
     label = conn === 'connecting' ? 'Connecting' : 'Reconnecting'
-    title = 'Waiting for the backend on :8000'
+    title = 'Waiting for the backend'
   } else if (aiState === 'polishing') {
     dot = 'bg-signal animate-pulse'
     label = 'AI polishing'

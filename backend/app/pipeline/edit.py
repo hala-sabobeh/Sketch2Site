@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from datetime import date
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,7 +43,7 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user", "content": m["text"]})
     msgs.append({
         "role": "user",
-        "content": f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\nUser: {message}",
+        "content": f"Current year: {date.today().year}\nCurrent page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\nUser: {message}",
     })
     return msgs
 

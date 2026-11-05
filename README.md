@@ -1,6 +1,6 @@
 # Sketch2Site
 
-Sketch2Site turns a plain-language brief into a working website. Describe what you want in the chat, see the result in a live preview, keep refining it in English or Arabic, compare themes, approve a version, and publish it to a local address.
+Sketch2Site turns a rough sketch or a plain-language brief into a working website. Draw a layout on the canvas or describe what you want in the chat, see the result in a live preview, keep refining it in English or Arabic, compare themes, approve a version, and publish it to a local address.
 
 The language models never write the final page directly. They produce validated edit operations and sanitized custom sections, and a deterministic renderer builds the HTML. This keeps AI output safe to display, easy to undo, and independent of any one model.
 
@@ -8,15 +8,16 @@ The language models never write the final page directly. They produce validated 
 
 [![Sketch2Site demo preview](demo/preview.gif)](demo/sketch2site-demo.mp4)
 
-**[Watch the full demo with captions (2:40, MP4)](demo/sketch2site-demo.mp4).** The preview above is sped up. In the full video, longer AI waits are sped up 8x and labelled on screen.
+**[Watch the full demo with captions (2:40, MP4)](demo/sketch2site-demo.mp4).** The preview above is sped up. In the full video, longer AI waits are sped up 8x and labelled on screen. The demo was recorded before the drawing canvas was added, so it shows the chat workflow.
 
 ## Features
 
+- **Drawing canvas:** sketch boxes, text, and freehand strokes, and the preview updates instantly.
 - **Chat-driven building:** create a full page from a one-line or detailed brief, then change it through conversation.
 - **Structured edits:** text, style, layout, section, and theme changes are applied as validated operations.
 - **Custom sections:** when the building blocks are not enough, the AI can write HTML and CSS for a single section, which is sanitized and scoped.
 - **English and Arabic:** requests and generated content work in both languages.
-- **Themes:** the same page is rendered in Clean, Warm, and Bold, with side-by-side previews.
+- **Themes:** the same page is rendered in Clean, Warm, and Bold, with side-by-side previews and automatic correction of unreadable text.
 - **Version control:** every applied change creates a version, with undo, named saves, and restore.
 - **Approve and publish:** publish an approved version at `http://<name>.localhost:8000`, or take it offline again.
 - **Model flexibility:** use OpenRouter's free models with automatic fallback, or run locally with Ollama.
@@ -26,6 +27,7 @@ The language models never write the final page directly. They produce validated 
 ```mermaid
 flowchart LR
   subgraph Frontend [React frontend]
+    Canvas[Drawing canvas]
     Chat[Chat panel]
     Preview[Sandboxed preview]
     Panels[Themes, history, publish]
@@ -34,6 +36,7 @@ flowchart LR
   subgraph Backend [FastAPI backend]
     WS[WebSocket session]
     REST[REST API]
+    Layout[Sketch to layout]
     Edit[Edit engine]
     Compose[Tree + overlays]
     Render[Deterministic renderer]
@@ -42,7 +45,9 @@ flowchart LR
     Publish[Local publisher]
   end
 
+  Canvas <--> WS
   Chat <--> WS
+  WS --> Layout --> Compose
   Panels <--> REST
   WS --> LLM
   LLM --> Provider[(OpenRouter or Ollama)]
@@ -69,9 +74,10 @@ Overlays are patches keyed by node ID, and user changes are applied last so they
 | Build and dev server | Vite 6 |
 | Styling | Tailwind CSS |
 | Realtime | Native WebSocket client with a custom React hook |
+| Drawing | tldraw |
 | Preview | Sandboxed `iframe` patched in place, without script permission |
 
-The interface has a live preview above a chat panel, a desktop and mobile preview toggle, a theme picker, a version history panel, and a publish dialog. In development, Vite proxies `/api` and `/ws` to the backend.
+The interface has a drawing canvas beside a live preview, with a chat panel below them. It also has a desktop and mobile preview toggle, a theme picker, a version history panel, and a publish dialog. In development, Vite proxies `/api` and `/ws` to the backend.
 
 ## Backend
 
@@ -96,7 +102,7 @@ The interface has a live preview above a chat panel, a desktop and mobile previe
 
 **Structured output instead of generated pages.** The chat model receives an outline of the current page and replies with one JSON object containing a short message and a list of edit operations. Each operation is validated before it is applied, and one invalid operation does not stop the others.
 
-**Incremental streaming.** Replies are streamed, and an incremental parser extracts each edit from the unfinished JSON as soon as it is complete, so the page can update while the model is writing. How gradual this looks depends on the model: some free models deliver their output in one burst, and the whole page then appears at once.
+**Incremental streaming.** Replies are streamed, and an incremental parser extracts each edit from the unfinished JSON as soon as it is complete. Edits are applied one at a time with a short interval, so the page builds up in visible steps even when a model delivers its whole reply in one burst. The wait before the first edit depends on the model and is shown in the chat.
 
 **Reliability for free models.** The client combines model fallback lists, retries with exponential backoff, removal of models that are no longer available, and a non-streaming fallback. If a reply is not valid JSON, the model is asked once to correct it. Valid non-streaming results are cached by input hash, and recent calls are logged with model, latency, and outcome at `GET /api/llm/calls`.
 
@@ -107,9 +113,24 @@ The interface has a live preview above a chat panel, a desktop and mobile previe
 - Text is escaped, and style tokens are checked against allowed values.
 - Custom HTML passes through an allowlist sanitizer that removes scripts, event handlers, iframes, and unsafe URLs.
 - Custom CSS is filtered and scoped to its own section.
+- Colors are checked against the active theme and the background behind them at render time, and text with too little contrast is corrected.
+- Fixed grids and flex rows in AI-written CSS are converted to fluid layouts so they fit on phones.
 - The preview `iframe` cannot run scripts, and published pages are served with `script-src 'none'`.
 
-**Sketch recognition (backend only).** The backend also has a pipeline for hand-drawn wireframes. A rule-based layer classifies shapes and arranges them with a recursive XY-cut, and a vision model can then refine the result, with only changed sections sent and stale results discarded. The current frontend is chat-first and has no drawing canvas, so this path is exercised through the WebSocket protocol and tests.
+**Sketch recognition.** Canvas shapes are sent over the WebSocket as you draw. A rule-based layer classifies them and arranges them into rows and columns with a recursive XY-cut, so the preview updates in about a millisecond without any model call. When you stop drawing for a moment, a vision model reviews an image of the sketch and refines the result. Only changed sections are sent, and results that arrive after you draw again are discarded.
+
+| You draw | It becomes |
+|---|---|
+| Rectangle or closed freehand loop | Section, card, or form |
+| Wide box at the very top or bottom | Navbar or footer |
+| Small box with a label | Button |
+| Short, wide, empty box | Input |
+| Ellipse, X-box, or a box crossed by diagonals | Image |
+| Large text (L or XL) | Heading |
+| Small text or a sticky note | Paragraph |
+| Flat line | Divider |
+| Tall, narrow box at the edge | Sidebar |
+| Text with `-` or `1.` lines | List |
 
 ## Getting started
 
@@ -143,6 +164,8 @@ npm run dev
 ```
 
 Open http://localhost:5173.
+
+The canvas uses [tldraw](https://tldraw.dev), whose default license covers local development. Using it in production requires a license key from tldraw, set as `VITE_TLDRAW_LICENSE_KEY` in `frontend/.env.local`.
 
 ### 3. Tests
 
@@ -198,7 +221,7 @@ backend/
     api/        REST routes
     db/         Database engine and models
     llm/        Provider client, prompts, cache
-    pipeline/   Layout, edits, composition, rendering, themes, sanitizers
+    pipeline/   Layout, edits, composition, rendering, themes, contrast, sanitizers
     publish/    Local site publishing
     realtime/   WebSocket handling, sessions, AI scheduling
     config.py   Settings and model lists
@@ -207,7 +230,7 @@ backend/
   tests/
 frontend/
   src/
-    components/ Chat, preview, themes, history, publish dialog
+    components/ Canvas, chat, preview, themes, history, publish dialog
     hooks/      WebSocket hook
     lib/        REST client
 demo/           Demo video and preview
@@ -217,4 +240,4 @@ demo/           Demo video and preview
 
 - Publishing is local only and serves sites from the backend. Public hosting is planned.
 - Generated image areas are placeholders; there is no image generation or upload yet.
-- A drawing canvas for the existing sketch pipeline is planned for the frontend.
+- Hosting the app publicly requires a tldraw production license.

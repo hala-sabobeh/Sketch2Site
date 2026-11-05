@@ -3,20 +3,32 @@ import { useEffect, useRef, useState } from 'react'
 interface Props {
   html: string
   viewport: 'desktop' | 'mobile'
+  building: boolean
 }
 
-export function Preview({ html, viewport }: Props) {
+const DESKTOP_WIDTH = 1280
+
+export function Preview({ html, viewport, building }: Props) {
+  const paneRef = useRef<HTMLDivElement>(null)
+  const [pane, setPane] = useState({ w: DESKTOP_WIDTH, h: 800 })
   const frameRef = useRef<HTMLIFrameElement>(null)
   const [initialHtml] = useState(html)
   const loaded = useRef(false)
   const latest = useRef(html)
+  const buildingRef = useRef(building)
+  buildingRef.current = building
 
   const apply = (markup: string) => {
     const doc = frameRef.current?.contentDocument
     if (!doc || !doc.body) return false
     const parsed = new DOMParser().parseFromString(markup, 'text/html')
+    const before = doc.documentElement.scrollHeight
     doc.head.innerHTML = parsed.head.innerHTML
     doc.body.innerHTML = parsed.body.innerHTML
+    const after = doc.documentElement.scrollHeight
+    if (buildingRef.current && after > before) {
+      frameRef.current?.contentWindow?.scrollTo({ top: after, behavior: 'smooth' })
+    }
     return true
   }
 
@@ -25,8 +37,18 @@ export function Preview({ html, viewport }: Props) {
     if (loaded.current) apply(html)
   }, [html])
 
+  useEffect(() => {
+    const el = paneRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setPane({ w: el.clientWidth, h: el.clientHeight }))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const scale = Math.min(1, pane.w / DESKTOP_WIDTH)
+
   return (
-    <div className="flex h-full w-full justify-center overflow-hidden bg-stone-100">
+    <div ref={paneRef} className="flex h-full w-full justify-center overflow-hidden bg-stone-100">
       <iframe
         ref={frameRef}
         title="Live preview"
@@ -36,6 +58,11 @@ export function Preview({ html, viewport }: Props) {
           loaded.current = true
           apply(latest.current)
         }}
+        style={
+          viewport === 'desktop' && scale < 1
+            ? { width: DESKTOP_WIDTH, height: pane.h / scale, transform: `scale(${scale})`, transformOrigin: 'top left', flex: 'none', alignSelf: 'flex-start', marginRight: pane.w - DESKTOP_WIDTH }
+            : undefined
+        }
         className={
           viewport === 'mobile'
             ? 'my-4 h-[calc(100%-2rem)] w-[390px] rounded-2xl border border-line bg-white shadow-sm'

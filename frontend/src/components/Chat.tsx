@@ -21,6 +21,14 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const thinking = aiState === 'thinking'
+  const [waited, setWaited] = useState(0)
+
+  useEffect(() => {
+    setWaited(0)
+    if (!thinking) return
+    const timer = window.setInterval(() => setWaited((s) => s + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [thinking])
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
@@ -50,8 +58,8 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
         {messages.length === 0 && (
           <div className="space-y-2">
             <p className="text-sm text-stone-500">
-              Describe the website you want, as short or as detailed as you like. It builds live above. Then keep
-              chatting to change anything.
+              Draw a layout on the canvas, or describe the website you want here. Then keep chatting to change
+              anything.
             </p>
             <div className="flex flex-wrap gap-2">
               {SUGGESTIONS.map((s) => (
@@ -85,7 +93,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
             </div>
           </div>
         ))}
-        {thinking && <div className="font-mono text-xs text-stone-500">building your site...</div>}
+        {thinking && <div className="font-mono text-xs text-stone-500">Waiting for the AI model... {waited}s</div>}
       </div>
       <form
         className="flex items-end gap-2 border-t border-line bg-white px-3 py-2"

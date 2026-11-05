@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.pipeline.contrast import harmonize
+
 PROP_RE = re.compile(r"^-{0,2}[a-z][a-z0-9-]{0,40}$")
 BLOCKED_PROPS = {"behavior", "-moz-binding", "-ms-behavior"}
 BAD_VALUE_RE = re.compile(r"[{}<>\\]|expression\s*\(|javascript:|vbscript:|@import", re.IGNORECASE)
@@ -23,6 +25,16 @@ def safe_value(value: str) -> bool:
     return all(SAFE_URL_RE.match(m.group(2).strip()) for m in URL_RE.finditer(value))
 
 
+def _fluid_columns(value: str) -> str:
+    compact = value.strip().lower()
+    repeated = re.fullmatch(r"repeat\(\s*(\d+)\s*,\s*[\d.]*(fr|px|%)?\s*\)", compact)
+    tracks = compact.split()
+    fixed = len(tracks) >= 2 and all(re.fullmatch(r"[\d.]+(fr|px|%)", t) for t in tracks)
+    if (repeated and int(repeated.group(1)) >= 2) or fixed:
+        return "repeat(auto-fit,minmax(min(220px,100%),1fr))"
+    return value
+
+
 def clean_declarations(css: Any) -> dict[str, str]:
     pairs: list[tuple[str, str]] = []
     if isinstance(css, dict):
@@ -37,7 +49,9 @@ def clean_declarations(css: Any) -> dict[str, str]:
         prop = _kebab(prop)
         value = value.strip().removesuffix("!important").strip()
         if PROP_RE.match(prop) and prop not in BLOCKED_PROPS and safe_value(value):
-            out[prop] = value
+            out[prop] = _fluid_columns(value) if prop == "grid-template-columns" else value
+    if out.get("display", "").lower() == "flex" and "column" not in out.get("flex-direction", "").lower():
+        out.setdefault("flex-wrap", "wrap")
     return out
 
 
@@ -99,7 +113,7 @@ def scope_stylesheet(css: str, scope: str) -> str:
             if re.search(r"[<>{};\\]|javascript:", prelude, re.IGNORECASE):
                 continue
             selectors = [s for s in (_scope_selector(p, scope) for p in prelude.split(",")) if s]
-            decls = clean_declarations(body)
+            decls = harmonize(clean_declarations(body))
             if selectors and decls:
                 out.append(f"{','.join(selectors)}{{{declarations_to_str(decls)}}}")
     return "".join(out)

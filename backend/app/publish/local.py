@@ -31,9 +31,13 @@ def validate_name(name: str) -> str:
     return name
 
 
-def site_url(name: str) -> str:
+def site_suffix() -> str:
     port = "" if settings.public_port in (80, 443) else f":{settings.public_port}"
-    return f"http://{name}.{settings.public_host}{port}"
+    return f".{settings.public_host}{port}"
+
+
+def site_url(name: str) -> str:
+    return f"http://{name}{site_suffix()}"
 
 
 def site_dir(name: str) -> Path:

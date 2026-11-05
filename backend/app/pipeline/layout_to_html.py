@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from html import escape
 
+from app.pipeline.contrast import fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline.custom_html import render_custom
 from app.pipeline.safe_css import declarations_to_str, scope_stylesheet
 from app.pipeline.themes import FONTS, get_theme
@@ -20,7 +21,13 @@ DEFAULT_TEXT = {
     "button": "Button",
     "link": "Link",
     "logo": "Brand",
-    "input": "Type here...",
+    "input": "Your answer",
+}
+
+FORM_INPUT_LABELS = {
+    1: ("Your email",),
+    2: ("Your name", "Your email"),
+    3: ("Your name", "Your email", "Your message"),
 }
 
 IMAGE_SVG = (
@@ -91,15 +98,16 @@ hr.divider{border:none;border-top:1px solid var(--border);width:100%}
 .media svg{width:64px;height:64px;fill:var(--accent);opacity:.85}
 .map{background-image:linear-gradient(var(--border) 1px,transparent 1px),
   linear-gradient(90deg,var(--border) 1px,transparent 1px);background-size:32px 32px}
-.custom{width:100%}
+.custom{width:100%;overflow-wrap:anywhere}
+.custom *{max-width:100%;min-width:0}
 @media (max-width:720px){.with-sidebar{grid-template-columns:1fr}
   .sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:none;
-  border-bottom:1px solid var(--border)}.row{flex-direction:column}.navbar.row,.navbar{flex-wrap:wrap}
-  .navbar>.logo:first-child{margin-right:0;width:100%}[data-wp]{width:100%!important}}
+  border-bottom:1px solid var(--border)}.row{flex-direction:column}.navbar.row,.navbar{flex-direction:row;flex-wrap:wrap;
+  position:static;gap:8px 16px}.navbar>.logo:first-child{margin-right:0;width:100%}[data-wp]{width:100%!important}}
 """
 
 
-def _css_vars(theme: dict[str, str], page: PageStyle) -> str:
+def _var_pairs(theme: dict[str, str], page: PageStyle) -> dict[str, str]:
     body_font = FONTS.get(page.font or theme["font_body"], FONTS["sans"])
     heading_font = FONTS.get(page.font or theme["font_heading"], FONTS["sans"])
     accent = page.accent or theme["accent"]
@@ -117,7 +125,18 @@ def _css_vars(theme: dict[str, str], page: PageStyle) -> str:
         "--font-body": body_font,
         "--font-heading": heading_font,
     }
+    return pairs
+
+
+def _css_vars(pairs: dict[str, str]) -> str:
     return ":root{" + ";".join(f"{k}:{v}" for k, v in pairs.items()) + "}"
+
+
+def _with_form_labels(node: LayoutNode) -> list[LayoutNode]:
+    blank = [c for c in node.children if c.type == "input" and not c.text and not c.props.get("checkbox")]
+    labels = FORM_INPUT_LABELS.get(len(blank), FORM_INPUT_LABELS[3])
+    named = {c.id: labels[i] for i, c in enumerate(blank[:len(labels)])}
+    return [c.model_copy(update={"text": named[c.id]}) if c.id in named else c for c in node.children]
 
 
 def _node_style(node: LayoutNode, parent_layout: str) -> str:
@@ -165,6 +184,14 @@ def _node_style(node: LayoutNode, parent_layout: str) -> str:
         rules.append("text-align:center;align-self:center")
     if node.css:
         rules.append(declarations_to_str(node.css))
+    chosen = dict(node.css)
+    if "color" in s:
+        chosen["color"] = s["color"]
+    if "bg" in s:
+        chosen["background"] = s["bg"]
+    fixes = {k: v for k, v in harmonize(chosen).items() if chosen.get(k) != v}
+    if fixes:
+        rules.append(declarations_to_str(fixes))
     return ";".join(rules)
 
 
@@ -202,7 +229,12 @@ def _render(node: LayoutNode, parent_layout: str) -> str:
     if node.html and t != "page":
         return f"<div{_attrs(node, 'custom', parent_layout)}>{render_custom(node.html, _scope(node))}</div>"
     kids_layout = node.layout or ("row" if t == "navbar" else "column")
-    inner = "".join(_render(c, kids_layout) for c in node.children)
+    children = _with_form_labels(node) if t == "form" else node.children
+    surface = fixed_background_level({**node.css, **({"background": node.style["bg"]} if "bg" in node.style else {})})
+    token = surface_var.set(surface) if surface is not None else None
+    inner = "".join(_render(c, kids_layout) for c in children)
+    if token is not None:
+        surface_var.reset(token)
     box = "row" if kids_layout == "row" else "col"
 
     if t == "navbar":
@@ -272,6 +304,15 @@ def _page_css(page: PageStyle) -> str:
 def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle | None = None) -> str:
     page = page or PageStyle()
     theme = get_theme(theme_id)
+    pairs = _var_pairs(theme, page)
+    token = palette_var.set(pairs)
+    try:
+        return _render_document(tree, page, pairs)
+    finally:
+        palette_var.reset(token)
+
+
+def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str]) -> str:
     title = escape(page.title or "My site")
     sidebars = [c for c in tree.children if c.type == "sidebar"]
     if sidebars:
@@ -287,7 +328,7 @@ def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle |
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        f"<title>{title}</title><style>{_css_vars(theme, page)}{BASE_CSS}</style>"
+        f"<title>{title}</title><style>{_css_vars(pairs)}{BASE_CSS}</style>"
         f"{_page_css(page)}</head>"
         f"<body>{body}</body></html>"
     )

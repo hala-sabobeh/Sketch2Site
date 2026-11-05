@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 60.0
     llm_max_retries: int = 3
     ai_enabled: bool = True
+    edit_pace_s: float = 0.35
 
     frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

@@ -7,11 +7,12 @@ const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
 interface Props {
   projectId: string
   published: PublishedSite | null
+  siteSuffix: string
   onPublished: (site: PublishedSite | null) => void
   onClose: () => void
 }
 
-export function PublishDialog({ projectId, published, onPublished, onClose }: Props) {
+export function PublishDialog({ projectId, published, siteSuffix, onPublished, onClose }: Props) {
   const [name, setName] = useState(published?.name ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,7 +92,7 @@ export function PublishDialog({ projectId, published, onPublished, onClose }: Pr
             placeholder="bakery"
             className="min-w-0 flex-1 py-2 font-mono text-sm outline-none"
           />
-          <span className="pr-3 font-mono text-sm text-stone-400">.localhost:8000</span>
+          <span className="pr-3 font-mono text-sm text-stone-400">{siteSuffix}</span>
         </div>
         {name && !valid && (
           <p className="mt-1 text-xs text-red-600">Lowercase letters, numbers and single hyphens only.</p>

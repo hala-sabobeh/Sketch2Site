@@ -49,7 +49,16 @@ class ProjectSession:
 
     def render(self, theme_id: str | None = None) -> str:
         tree, page = self.composed()
+        if theme_id and theme_id != self.theme_id:
+            page = page.model_copy(update={"bg": None, "color": None, "accent": None})
         return render_html(tree, theme_id or self.theme_id, page)
+
+    def apply_theme(self, theme_id: str) -> None:
+        if theme_id == self.theme_id:
+            return
+        self.theme_id = theme_id
+        for overlay in (self.ai_overlay, self.user_overlay):
+            overlay.page.bg = overlay.page.color = overlay.page.accent = None
 
     def preview_payload(self, kind: str) -> dict[str, Any]:
         tree, page = self.composed()

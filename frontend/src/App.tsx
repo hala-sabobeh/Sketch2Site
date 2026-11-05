@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Canvas } from './components/Canvas'
 import { Chat } from './components/Chat'
 import { Preview } from './components/Preview'
 import { PublishDialog } from './components/PublishDialog'
@@ -103,7 +104,7 @@ export default function App() {
           </svg>
           <span className="font-semibold tracking-tight">Sketch2Site</span>
         </div>
-        <StatusBadge conn={socket.conn} aiState={socket.aiState} aiMessage={socket.aiMessage} instantMs={null} />
+        <StatusBadge conn={socket.conn} aiState={socket.aiState} aiMessage={socket.aiMessage} instantMs={socket.instantMs} />
         <div className="ml-auto flex items-center gap-2">
           <button className="btn" onClick={newProject}>New</button>
           <button className="btn" onClick={undo} disabled={!projectId} title="Go back to the previous saved version">Undo change</button>
@@ -119,7 +120,24 @@ export default function App() {
         )}
       </header>
 
-      <main className="relative flex min-h-0 flex-1 flex-col">
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
+      <section className="flex min-h-0 flex-col border-r border-line">
+        <div className="flex h-9 shrink-0 items-center border-b border-line bg-white px-3">
+          <span className="panel-label">Your sketch</span>
+        </div>
+        <div className="relative isolate min-h-0 flex-1">
+          {projectId && (
+            <Canvas
+              key={projectId}
+              conn={socket.conn}
+              send={socket.send}
+              setHandlers={socket.setCanvasHandlers}
+              licenseKey={import.meta.env.VITE_TLDRAW_LICENSE_KEY}
+            />
+          )}
+        </div>
+      </section>
+      <section className="relative flex min-h-0 flex-col">
         <div className="flex h-9 shrink-0 items-center justify-between border-b border-line bg-white px-3">
           <span className="panel-label">
             Your website{' '}
@@ -140,14 +158,15 @@ export default function App() {
           </div>
         </div>
         <div className="relative min-h-0 flex-1">
-          {projectId && <Preview key={projectId} html={socket.html} viewport={viewport} />}
+          {projectId && <Preview key={projectId} html={socket.html} viewport={viewport} building={socket.aiState === 'thinking'} />}
           {panel === 'history' && projectId && (
             <VersionHistory projectId={projectId} tick={socket.versionsTick} onClose={() => setPanel('none')} onError={notify} />
           )}
         </div>
+      </section>
       </main>
 
-      <footer className="h-72 shrink-0 border-t border-line bg-stone-50">
+      <footer className="h-56 shrink-0 border-t border-line bg-stone-50">
         <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} />
       </footer>
 
@@ -155,6 +174,7 @@ export default function App() {
         <PublishDialog
           projectId={projectId}
           published={socket.published}
+          siteSuffix={socket.siteSuffix}
           onPublished={(site) => {
             socket.setPublished(site)
             if (site) notify(`Live at ${site.url}`)
@@ -164,7 +184,7 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="fixed bottom-80 left-1/2 z-[800] -translate-x-1/2 rounded-md bg-ink px-4 py-2 text-sm text-white shadow-lg">
+        <div className="fixed bottom-60 left-1/2 z-[800] -translate-x-1/2 rounded-md bg-ink px-4 py-2 text-sm text-white shadow-lg">
           {toast}
         </div>
       )}

@@ -7,6 +7,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.config import settings
+from app.publish.local import site_suffix
 from app.realtime.ai_scheduler import schedule_ai, start_chat
 from app.realtime.session import manager
 from app.schemas import Shape
@@ -41,6 +42,7 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
             "history": history,
             "ai_available": settings.ai_available,
             "published": published,
+            "site_suffix": site_suffix(),
         })
         while True:
             msg = await ws.receive_json()

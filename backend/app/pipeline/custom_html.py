@@ -4,6 +4,7 @@ from functools import lru_cache
 from html import escape
 from html.parser import HTMLParser
 
+from app.pipeline.contrast import harmonize, palette_var, surface_var
 from app.pipeline.safe_css import clean_declarations, declarations_to_str, scope_stylesheet
 
 MAX_HTML = 30_000
@@ -97,7 +98,7 @@ class _Sanitizer(HTMLParser):
             if name == "target":
                 value = "_blank"
             if name == "style":
-                value = declarations_to_str(clean_declarations(value))
+                value = declarations_to_str(harmonize(clean_declarations(value)))
                 if not value:
                     continue
             if name == "data-id":
@@ -146,8 +147,13 @@ class _Sanitizer(HTMLParser):
         return "".join(self.out), "\n".join(self.styles)
 
 
-@lru_cache(maxsize=256)
 def render_custom(html: str, scope: str) -> str:
+    palette = palette_var.get()
+    return _render_custom(html, scope, tuple(sorted(palette.items())) if palette else None, surface_var.get())
+
+
+@lru_cache(maxsize=256)
+def _render_custom(html: str, scope: str, _palette: tuple | None, _surface: float | None) -> str:
     parser = _Sanitizer()
     parser.feed(html[:MAX_HTML])
     parser.close()

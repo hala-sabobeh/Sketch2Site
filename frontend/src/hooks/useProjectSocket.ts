@@ -19,6 +19,7 @@ export interface ProjectSocket {
   published: PublishedSite | null
   instantMs: number | null
   themeId: string
+  siteSuffix: string
   versionsTick: number
   send: (msg: Record<string, unknown>) => boolean
   sendChat: (text: string) => boolean
@@ -34,7 +35,7 @@ function socketUrl(projectId: string) {
 export function useProjectSocket(projectId: string | null): ProjectSocket {
   const wsRef = useRef<WebSocket | null>(null)
   const handlersRef = useRef<CanvasHandlers | null>(null)
-  const pendingStateRef = useRef<{ doc: unknown | null } | null>(null)
+  const latestDocRef = useRef<{ doc: unknown | null } | null>(null)
 
   const [conn, setConn] = useState<ConnState>('connecting')
   const [html, setHtml] = useState('')
@@ -46,6 +47,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [published, setPublished] = useState<PublishedSite | null>(null)
   const [instantMs, setInstantMs] = useState<number | null>(null)
   const [themeId, setThemeId] = useState('clean')
+  const [siteSuffix, setSiteSuffix] = useState('')
   const [versionsTick, setVersionsTick] = useState(0)
 
   useEffect(() => {
@@ -63,8 +65,9 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           setAiState(msg.ai_available ? 'idle' : 'disabled')
           setMessages(msg.history ?? [])
           setPublished(msg.published ?? null)
-          if (handlersRef.current) handlersRef.current.onSessionState(msg.doc ?? null)
-          else pendingStateRef.current = { doc: msg.doc ?? null }
+          setSiteSuffix(msg.site_suffix ?? '')
+          latestDocRef.current = { doc: msg.doc ?? null }
+          handlersRef.current?.onSessionState(msg.doc ?? null)
           break
         case 'preview.instant':
           setHtml(msg.html)
@@ -86,6 +89,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           setMessages((m) => [...m, { role: 'assistant', text: msg.text, error: Boolean(msg.error) }])
           break
         case 'canvas.load':
+          latestDocRef.current = { doc: msg.doc ?? null }
           handlersRef.current?.onCanvasLoad(msg.doc ?? null)
           break
         case 'versions.changed':
@@ -134,7 +138,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
       window.clearTimeout(timer)
       wsRef.current?.close()
       wsRef.current = null
-      pendingStateRef.current = null
+      latestDocRef.current = null
     }
   }, [projectId])
 
@@ -158,11 +162,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
 
   const setCanvasHandlers = useCallback((h: CanvasHandlers | null) => {
     handlersRef.current = h
-    if (h && pendingStateRef.current) {
-      const { doc } = pendingStateRef.current
-      pendingStateRef.current = null
-      h.onSessionState(doc)
-    }
+    if (h && latestDocRef.current) h.onSessionState(latestDocRef.current.doc)
   }, [])
 
   return {
@@ -176,6 +176,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     published,
     instantMs,
     themeId,
+    siteSuffix,
     versionsTick,
     send,
     sendChat,

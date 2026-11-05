@@ -1,0 +1,37 @@
+export type AiState =
+  | 'idle'
+  | 'polishing'
+  | 'thinking'
+  | 'done'
+  | 'cancelled'
+  | 'error'
+  | 'disabled'
+
+export interface ChatMsg {
+  role: 'user' | 'assistant'
+  text: string
+  error?: boolean
+}
+
+export interface VersionInfo {
+  id: number
+  number: number
+  label: string
+  approved: boolean
+  created_at: string | null
+  current?: boolean
+}
+
+export interface PublishedSite {
+  name: string
+  url: string
+  version_id: number
+  published_at: string | null
+}
+
+export interface ThemeOption {
+  id: string
+  label: string
+  html: string
+  selected: boolean
+}

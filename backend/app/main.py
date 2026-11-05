@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+
+from app.api import projects, versions
+from app.config import settings
+from app.db.database import init_db
+from app.llm.client import llm
+from app.publish.local import read_site
+from app.realtime import ws
+from app.realtime.session import manager
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+NOT_FOUND_PAGE = ("<!doctype html><meta charset=utf-8><title>Not found</title>"
+                  "<body style='font-family:system-ui;display:grid;place-items:center;height:90vh;color:#555'>"
+                  "<div><h1>Site not found</h1><p>This site is not published (yet).</p></div>")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    settings.sites_dir.mkdir(parents=True, exist_ok=True)
+    yield
+    await manager.shutdown()
+    await llm.aclose()
+
+
+app = FastAPI(title="Sketch2Site", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.frontend_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def _site_from_host(host: str) -> str | None:
+    hostname = host.split(":", 1)[0].lower()
+    suffix = "." + settings.public_host
+    if hostname.endswith(suffix):
+        sub = hostname[: -len(suffix)]
+        return sub if sub and "." not in sub else None
+    return None
+
+
+@app.middleware("http")
+async def published_sites(request: Request, call_next):
+    name = _site_from_host(request.headers.get("host", ""))
+    if name is not None:
+        html = read_site(name)
+        if html is None:
+            return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
+        return HTMLResponse(html, headers={"Content-Security-Policy": "script-src 'none'"})
+    return await call_next(request)
+
+
+@app.get("/sites/{name}/", response_class=HTMLResponse)
+def site_by_path(name: str) -> HTMLResponse:
+    html = read_site(name)
+    if html is None:
+        return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
+    return HTMLResponse(html, headers={"Content-Security-Policy": "script-src 'none'"})
+
+
+app.include_router(projects.router)
+app.include_router(versions.router)
+app.include_router(ws.router)

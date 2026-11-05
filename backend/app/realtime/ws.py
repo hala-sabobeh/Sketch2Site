@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
+
+from app.config import settings
+from app.realtime.ai_scheduler import schedule_ai, start_chat
+from app.realtime.session import manager
+from app.schemas import Shape
+
+log = logging.getLogger("sketch2site.ws")
+router = APIRouter()
+
+MAX_PNG_B64 = 4_000_000
+
+
+def _shapes(raw) -> list[Shape]:
+    return [Shape(**s) for s in (raw or [])]
+
+
+@router.websocket("/ws/projects/{project_id}")
+async def project_socket(ws: WebSocket, project_id: str) -> None:
+    session = manager.get(project_id)
+    if session is None:
+        await ws.close(code=4404)
+        return
+    await ws.accept()
+    session.sockets.add(ws)
+    try:
+        history = await asyncio.to_thread(session.history)
+        published = await asyncio.to_thread(session.published)
+        await ws.send_json({
+            **session.preview_payload("preview.instant"),
+            "type": "session.state",
+            "project": {"id": session.project_id, "name": session.name},
+            "theme_id": session.theme_id,
+            "doc": session.doc,
+            "history": history,
+            "ai_available": settings.ai_available,
+            "published": published,
+        })
+        while True:
+            msg = await ws.receive_json()
+            await _handle(session, ws, msg)
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:  # noqa: BLE001
+        log.exception("websocket error: %s", exc)
+    finally:
+        session.sockets.discard(ws)
+
+
+async def _handle(session, ws: WebSocket, msg: dict) -> None:
+    kind = msg.get("type")
+    try:
+        if kind in {"shapes.snapshot", "shapes.diff"}:
+            seq = int(msg.get("seq", 0))
+            async with session.lock:
+                if kind == "shapes.snapshot":
+                    ms = session.apply_shapes(snapshot=_shapes(msg.get("shapes")), seq=seq)
+                else:
+                    ms = session.apply_shapes(added=_shapes(msg.get("added")), updated=_shapes(msg.get("updated")),
+                                              removed=[str(r) for r in msg.get("removed") or []], seq=seq)
+                if session.cancel_ai():
+                    log.debug("AI pass cancelled by new drawing")
+                payload = session.preview_payload("preview.instant")
+            payload["ms"] = round(ms, 2)
+            await session.broadcast(payload)
+
+        elif kind == "canvas.idle":
+            seq = int(msg.get("seq", 0))
+            if seq != session.seq:
+                return
+            png = msg.get("png")
+            if isinstance(png, str) and len(png) <= MAX_PNG_B64:
+                session.png = png.split(",", 1)[-1]
+            if isinstance(msg.get("doc"), dict):
+                session.doc = msg["doc"]
+            await asyncio.to_thread(session.persist)
+            await schedule_ai(session)
+
+        elif kind == "chat.message":
+            text = str(msg.get("text", "")).strip()[:2000]
+            if text:
+                start_chat(session, text)
+
+        elif kind == "ping":
+            await ws.send_json({"type": "pong"})
+
+        else:
+            await ws.send_json({"type": "error", "code": "unknown_type", "message": f"unknown message {kind!r}"})
+    except (ValidationError, ValueError, TypeError) as exc:
+        await ws.send_json({"type": "error", "code": "bad_message", "message": str(exc)[:300]})

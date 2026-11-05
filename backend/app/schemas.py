@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.pipeline.safe_css import clean_declarations
+
+
+class Shape(BaseModel):
+    id: str
+    kind: str
+    geo: str | None = None
+    x: float
+    y: float
+    w: float = 0
+    h: float = 0
+    text: str = ""
+    size: str | None = None
+    points: list[tuple[float, float]] = Field(default_factory=list)
+
+
+NodeType = Literal[
+    "page", "navbar", "sidebar", "footer", "section", "card", "form", "group",
+    "heading", "paragraph", "button", "link", "logo", "image", "input",
+    "divider", "list", "quote", "video", "map", "html", "placeholder",
+]
+NODE_TYPES: set[str] = set(NodeType.__args__)  # type: ignore[attr-defined]
+CONTAINER_TYPES = {"page", "navbar", "sidebar", "footer", "section", "card", "form", "group"}
+
+COLOR_RE = re.compile(r"^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|[a-zA-Z]{3,20})$")
+STYLE_ENUMS: dict[str, set[str]] = {
+    "radius": {"none", "sm", "md", "lg", "full"},
+    "size": {"sm", "md", "lg", "xl"},
+    "align": {"left", "center", "right"},
+    "weight": {"normal", "bold"},
+    "border": {"none", "thin", "thick"},
+    "shadow": {"none", "sm", "lg"},
+    "padding": {"sm", "md", "lg"},
+}
+COLOR_KEYS = {"bg", "color"}
+FONT_CHOICES = {"sans", "serif", "mono", "rounded", "display"}
+
+
+def clean_style(style: dict[str, Any] | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, value in (style or {}).items():
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if key in COLOR_KEYS and COLOR_RE.match(value):
+            out[key] = value.lower()
+        elif key in STYLE_ENUMS and value in STYLE_ENUMS[key]:
+            out[key] = value
+    return out
+
+
+class LayoutNode(BaseModel):
+    id: str
+    type: NodeType
+    text: str | None = None
+    layout: Literal["row", "column"] | None = None
+    props: dict[str, Any] = Field(default_factory=dict)
+    style: dict[str, str] = Field(default_factory=dict)
+    css: dict[str, str] = Field(default_factory=dict)
+    html: str | None = None
+    children: list[LayoutNode] = Field(default_factory=list)
+
+    @field_validator("css", mode="before")
+    @classmethod
+    def _css(cls, v: Any) -> dict[str, str]:
+        return clean_declarations(v) if v else {}
+
+    def walk(self):
+        yield self
+        for child in self.children:
+            yield from child.walk()
+
+    def find(self, node_id: str) -> LayoutNode | None:
+        for node in self.walk():
+            if node.id == node_id:
+                return node
+        return None
+
+
+class NodePatch(BaseModel):
+    type: NodeType | None = None
+    text: str | None = None
+    style: dict[str, str] = Field(default_factory=dict)
+    css: dict[str, str] = Field(default_factory=dict)
+    html: str | None = None
+    hidden: bool = False
+
+    @field_validator("style", mode="before")
+    @classmethod
+    def _style(cls, v: Any) -> dict[str, str]:
+        return clean_style(v if isinstance(v, dict) else {})
+
+    @field_validator("css", mode="before")
+    @classmethod
+    def _css(cls, v: Any) -> dict[str, str]:
+        return clean_declarations(v) if v else {}
+
+    def is_empty(self) -> bool:
+        return (self.type is None and self.text is None and not self.style and not self.css
+                and self.html is None and not self.hidden)
+
+
+class Addition(BaseModel):
+    node: LayoutNode
+    position: Literal["top", "bottom"] = "bottom"
+    after: str | None = None
+    inside: str | None = None
+
+
+class PageStyle(BaseModel):
+    title: str | None = None
+    accent: str | None = None
+    bg: str | None = None
+    color: str | None = None
+    font: str | None = None
+    css: str | None = None
+
+    @field_validator("accent", "bg", "color")
+    @classmethod
+    def _color(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        return v.lower() if COLOR_RE.match(v) else None
+
+    @field_validator("font")
+    @classmethod
+    def _font(cls, v: str | None) -> str | None:
+        return v if v in FONT_CHOICES else None
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, v: str | None) -> str | None:
+        return v.strip()[:80] if v else None
+
+    @field_validator("css")
+    @classmethod
+    def _page_css(cls, v: str | None) -> str | None:
+        return v[:20_000] if v else None
+
+
+class Overlay(BaseModel):
+    nodes: dict[str, NodePatch] = Field(default_factory=dict)
+    additions: list[Addition] = Field(default_factory=list)
+    page: PageStyle = Field(default_factory=PageStyle)
+
+
+class CreateProject(BaseModel):
+    name: str = "Untitled site"
+
+
+class SelectTheme(BaseModel):
+    theme_id: str
+
+
+class SaveVersion(BaseModel):
+    label: str = "Manual save"
+
+
+class PublishRequest(BaseModel):
+    site_name: str

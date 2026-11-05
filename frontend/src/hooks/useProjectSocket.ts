@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AiState, ChatMsg, PublishedSite } from '../types'
+
+export type ConnState = 'connecting' | 'open' | 'closed'
+
+export interface CanvasHandlers {
+  onSessionState: (doc: unknown | null) => void
+  onCanvasLoad: (doc: unknown | null) => void
+}
+
+export interface ProjectSocket {
+  conn: ConnState
+  html: string
+  htmlSource: 'instant' | 'ai'
+  aiState: AiState
+  aiMessage: string | null
+  aiAvailable: boolean
+  messages: ChatMsg[]
+  published: PublishedSite | null
+  instantMs: number | null
+  themeId: string
+  versionsTick: number
+  send: (msg: Record<string, unknown>) => boolean
+  sendChat: (text: string) => boolean
+  setCanvasHandlers: (h: CanvasHandlers | null) => void
+  setPublished: (site: PublishedSite | null) => void
+}
+
+function socketUrl(projectId: string) {
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  return `${proto}://${window.location.host}/ws/projects/${projectId}`
+}
+
+export function useProjectSocket(projectId: string | null): ProjectSocket {
+  const wsRef = useRef<WebSocket | null>(null)
+  const handlersRef = useRef<CanvasHandlers | null>(null)
+  const pendingStateRef = useRef<{ doc: unknown | null } | null>(null)
+
+  const [conn, setConn] = useState<ConnState>('connecting')
+  const [html, setHtml] = useState('')
+  const [htmlSource, setHtmlSource] = useState<'instant' | 'ai'>('instant')
+  const [aiState, setAiState] = useState<AiState>('idle')
+  const [aiMessage, setAiMessage] = useState<string | null>(null)
+  const [aiAvailable, setAiAvailable] = useState(false)
+  const [messages, setMessages] = useState<ChatMsg[]>([])
+  const [published, setPublished] = useState<PublishedSite | null>(null)
+  const [instantMs, setInstantMs] = useState<number | null>(null)
+  const [themeId, setThemeId] = useState('clean')
+  const [versionsTick, setVersionsTick] = useState(0)
+
+  useEffect(() => {
+    if (!projectId) return
+    let closedByUs = false
+    let retry = 0
+    let timer: number | undefined
+
+    const handle = (msg: Record<string, any>) => {
+      switch (msg.type) {
+        case 'session.state':
+          setHtml(msg.html)
+          setThemeId(msg.theme_id)
+          setAiAvailable(Boolean(msg.ai_available))
+          setAiState(msg.ai_available ? 'idle' : 'disabled')
+          setMessages(msg.history ?? [])
+          setPublished(msg.published ?? null)
+          if (handlersRef.current) handlersRef.current.onSessionState(msg.doc ?? null)
+          else pendingStateRef.current = { doc: msg.doc ?? null }
+          break
+        case 'preview.instant':
+          setHtml(msg.html)
+          setHtmlSource('instant')
+          if (typeof msg.ms === 'number') setInstantMs(msg.ms)
+          break
+        case 'preview.ai':
+          setHtml(msg.html)
+          setHtmlSource('ai')
+          break
+        case 'preview.update':
+          setHtml(msg.html)
+          break
+        case 'ai.status':
+          setAiState(msg.state)
+          setAiMessage(msg.message ?? null)
+          break
+        case 'chat.reply':
+          setMessages((m) => [...m, { role: 'assistant', text: msg.text, error: Boolean(msg.error) }])
+          break
+        case 'canvas.load':
+          handlersRef.current?.onCanvasLoad(msg.doc ?? null)
+          break
+        case 'versions.changed':
+          setVersionsTick((t) => t + 1)
+          break
+        case 'theme.changed':
+          setThemeId(msg.theme_id)
+          break
+        case 'published':
+          setPublished(msg.site ?? null)
+          break
+        case 'error':
+          console.warn('server error', msg)
+          break
+      }
+    }
+
+    const connect = () => {
+      setConn('connecting')
+      const ws = new WebSocket(socketUrl(projectId))
+      wsRef.current = ws
+      ws.onopen = () => {
+        retry = 0
+        setConn('open')
+      }
+      ws.onmessage = (ev) => {
+        try {
+          handle(JSON.parse(ev.data))
+        } catch (err) {
+          console.warn('bad message', err)
+        }
+      }
+      ws.onclose = () => {
+        if (wsRef.current === ws) wsRef.current = null
+        if (closedByUs) return
+        setConn('closed')
+        const delay = Math.min(1000 * 2 ** retry, 10000)
+        retry += 1
+        timer = window.setTimeout(connect, delay)
+      }
+    }
+
+    connect()
+    return () => {
+      closedByUs = true
+      window.clearTimeout(timer)
+      wsRef.current?.close()
+      wsRef.current = null
+      pendingStateRef.current = null
+    }
+  }, [projectId])
+
+  const send = useCallback((msg: Record<string, unknown>) => {
+    const ws = wsRef.current
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false
+    ws.send(JSON.stringify(msg))
+    return true
+  }, [])
+
+  const sendChat = useCallback(
+    (text: string) => {
+      if (send({ type: 'chat.message', text })) {
+        setMessages((m) => [...m, { role: 'user', text }])
+        return true
+      }
+      return false
+    },
+    [send],
+  )
+
+  const setCanvasHandlers = useCallback((h: CanvasHandlers | null) => {
+    handlersRef.current = h
+    if (h && pendingStateRef.current) {
+      const { doc } = pendingStateRef.current
+      pendingStateRef.current = null
+      h.onSessionState(doc)
+    }
+  }, [])
+
+  return {
+    conn,
+    html,
+    htmlSource,
+    aiState,
+    aiMessage,
+    aiAvailable,
+    messages,
+    published,
+    instantMs,
+    themeId,
+    versionsTick,
+    send,
+    sendChat,
+    setCanvasHandlers,
+    setPublished,
+  }
+}

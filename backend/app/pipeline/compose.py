@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from app.schemas import CONTAINER_TYPES, LayoutNode, NodePatch, Overlay, PageStyle
+
+
+def _merged_patch(node_id: str, layers: list[Overlay]) -> NodePatch | None:
+    patch: NodePatch | None = None
+    for layer in layers:
+        p = layer.nodes.get(node_id)
+        if p is None:
+            continue
+        if patch is None:
+            patch = p.model_copy(deep=True)
+            continue
+        if p.type is not None:
+            patch.type = p.type
+        if p.text is not None:
+            patch.text = p.text
+        patch.style = {**patch.style, **p.style}
+        patch.css = {**patch.css, **p.css}
+        if p.html is not None:
+            patch.html = p.html
+        patch.hidden = patch.hidden or p.hidden
+    return patch
+
+
+def _insert_additions(root: LayoutNode, layers: list[Overlay]) -> None:
+    existing = {n.id for n in root.walk()}
+    for layer in layers:
+        for add in layer.additions:
+            if add.node.id in existing:
+                continue
+            node = add.node.model_copy(deep=True)
+            placed = False
+            if add.inside and add.inside != root.id:
+                target = root.find(add.inside)
+                if target is not None and target.type in CONTAINER_TYPES:
+                    target.children.append(node)
+                    placed = True
+            if not placed and add.after:
+                placed = _insert_after(root, add.after, node)
+            if not placed:
+                if add.position == "top":
+                    idx = 1 if root.children and root.children[0].type == "navbar" and node.type != "navbar" else 0
+                    root.children.insert(idx, node)
+                else:
+                    root.children.append(node)
+            existing.update(n.id for n in node.walk())
+
+
+def _insert_after(root: LayoutNode, target_id: str, node: LayoutNode) -> bool:
+    for parent in root.walk():
+        for i, child in enumerate(parent.children):
+            if child.id == target_id:
+                parent.children.insert(i + 1, node)
+                return True
+    return False
+
+
+def _apply_patches(node: LayoutNode, layers: list[Overlay]) -> LayoutNode | None:
+    patch = _merged_patch(node.id, layers)
+    if patch is not None:
+        if patch.hidden:
+            return None
+        if patch.type is not None and patch.type != "page":
+            if (patch.type in CONTAINER_TYPES) == (node.type in CONTAINER_TYPES) or not node.children:
+                node.type = patch.type
+        if patch.text is not None:
+            node.text = patch.text
+        node.style = {**node.style, **patch.style}
+        node.css = {**node.css, **patch.css}
+        if patch.html is not None:
+            node.html = patch.html or None
+    kept = []
+    for child in node.children:
+        out = _apply_patches(child, layers)
+        if out is not None:
+            kept.append(out)
+    node.children = kept
+    return node
+
+
+def compose(instant: LayoutNode, ai: Overlay, user: Overlay) -> tuple[LayoutNode, PageStyle]:
+    layers = [ai, user]
+    root = instant.model_copy(deep=True)
+    _insert_additions(root, layers)
+    root = _apply_patches(root, layers) or LayoutNode(id="page", type="page")
+
+    page = PageStyle()
+    for layer in layers:
+        for key, value in layer.page.model_dump().items():
+            if value is not None:
+                setattr(page, key, value)
+    sheets = [layer.page.css for layer in layers if layer.page.css]
+    page.css = "\n".join(sheets) if sheets else None
+    return root, page
+
+
+def prune_overlay(overlay: Overlay, valid_ids: set[str]) -> Overlay:
+    addition_ids = {n.id for a in overlay.additions for n in a.node.walk()}
+    keep = valid_ids | addition_ids
+    overlay.nodes = {k: v for k, v in overlay.nodes.items() if k in keep}
+    return overlay

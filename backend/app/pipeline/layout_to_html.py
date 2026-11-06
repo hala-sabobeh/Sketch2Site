@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from html import escape
 
-from app.pipeline.contrast import fixed_background_level, harmonize, palette_var, surface_var
+from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline.custom_html import render_custom
 from app.pipeline.safe_css import declarations_to_str, scope_stylesheet
 from app.pipeline.themes import FONTS, get_theme
@@ -304,7 +304,7 @@ def _page_css(page: PageStyle) -> str:
 def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle | None = None) -> str:
     page = page or PageStyle()
     theme = get_theme(theme_id)
-    pairs = _var_pairs(theme, page)
+    pairs = adapt_palette(_var_pairs(theme, page), page.bg, page.color, page.accent)
     token = palette_var.set(pairs)
     try:
         return _render_document(tree, page, pairs)

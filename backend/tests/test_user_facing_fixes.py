@@ -132,3 +132,31 @@ def test_custom_sections_are_recolored_for_each_theme_not_cached_from_the_first(
     bold = render_html(page, "bold", PageStyle())
     assert "background:var(--text);color:#ffffff" in warm
     assert "background:var(--text);color:#1a1a1a" in bold
+
+
+def css_vars(html: str) -> dict[str, str]:
+    block = html.split(":root{", 1)[1].split("}", 1)[0]
+    return dict(part.split(":", 1) for part in block.split(";"))
+
+
+def test_dark_page_background_recolors_cards_borders_and_muted_text():
+    html = render_node(LayoutNode(id="a", type="card")).replace("", "")
+    page = LayoutNode(id="page", type="page", children=[LayoutNode(id="a", type="card")])
+    html = render_html(page, "clean", PageStyle(bg="#1a120b", color="#f5efe4", accent="#c9a96e"))
+    v = css_vars(html)
+    assert v["--bg"] == "#1a120b" and v["--text"] == "#f5efe4"
+    assert v["--surface"] != "#f5f7fb" and v["--muted"] != "#5b6270" and v["--border"] != "#e3e7ef"
+    assert v["--accent-text"] == "#1a1a1a"
+
+
+def test_small_changes_on_a_matching_theme_keep_the_theme_colors():
+    page = LayoutNode(id="page", type="page", children=[LayoutNode(id="a", type="card")])
+    v = css_vars(render_html(page, "warm", PageStyle(bg="#fff8f0")))
+    assert v["--bg"] == "#fff8f0"
+    assert v["--surface"] == "#f6ead9" and v["--muted"] == "#7a6250"
+
+
+def test_unreadable_page_text_color_is_replaced():
+    page = LayoutNode(id="page", type="page", children=[LayoutNode(id="a", type="card")])
+    v = css_vars(render_html(page, "clean", PageStyle(bg="#111111", color="#222222")))
+    assert v["--text"] == "#f7f7f7"

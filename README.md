@@ -6,9 +6,9 @@ The language models never write the final page directly. They produce validated 
 
 ## Demo
 
-[![Sketch2Site demo preview](demo/preview.gif)](demo/sketch2site-demo.mp4)
+[![Sketch2Site demo preview](demo/preview.gif)](demo/cafe-menu-demo.mp4)
 
-**[Watch the full demo with captions (2:40, MP4)](demo/sketch2site-demo.mp4).** The preview above is sped up. In the full video, longer AI waits are sped up 8x and labelled on screen. The demo was recorded before the drawing canvas was added, so it shows the chat workflow.
+**[Watch the demo (34 seconds, MP4)](demo/cafe-menu-demo.mp4).** A rough sketch becomes an online menu for a luxury cafe, is restyled through chat, and is published. The video is sped up: the session took about two minutes.
 
 ## Features
 

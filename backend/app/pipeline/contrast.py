@@ -59,6 +59,47 @@ def _text_for(level: float) -> dict[str, str]:
     return DARK_TEXT if ratio(0.0, level) >= ratio(1.0, level) else LIGHT_TEXT
 
 
+def _mix(first: str, second: str, amount: float) -> str:
+    a = _channels(first) or (0, 0, 0)
+    b = _channels(second) or (0, 0, 0)
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
+
+
+def _to_hex(color: str) -> str | None:
+    channels = _channels(color)
+    return "#" + "".join(f"{round(v):02x}" for v in channels) if channels else None
+
+
+def _readable_on(color: str) -> str | None:
+    level = luminance(color, {})
+    return None if level is None else _text_for(level)["color"]
+
+
+def adapt_palette(pairs: dict[str, str], page_bg: str | None, page_color: str | None, page_accent: str | None) -> dict[str, str]:
+    out = dict(pairs)
+    if page_accent and (text := _readable_on(page_accent)):
+        out["--accent-text"] = text
+    background = _to_hex(page_bg) if page_bg else None
+    level = luminance(background, {}) if background else None
+    theme_text = luminance(pairs["--text"], pairs) if not page_color else None
+    if level is None:
+        return out
+    chosen = _to_hex(page_color) if page_color else None
+    chosen_level = luminance(chosen, {}) if chosen else None
+    current = theme_text if chosen_level is None else chosen_level
+    needs_new_scheme = current is None or ratio(current, level) < 4.5 or \
+        ratio(luminance(pairs["--surface"], pairs) or 0.0, current) < 4.5
+    if not needs_new_scheme:
+        return out
+    text = chosen if chosen_level is not None and ratio(chosen_level, level) >= 4.5 else _text_for(level)["color"]
+    out["--text"] = text
+    out["--surface"] = _mix(background, text, 0.07)
+    out["--border"] = _mix(background, text, 0.2)
+    out["--muted"] = _mix(text, background, 0.25)
+    out["--nav-bg"] = background
+    return out
+
+
 def fixed_background_level(decls: dict[str, str]) -> float | None:
     palette = palette_var.get()
     background = next((decls[p] for p in BACKGROUND_PROPS if p in decls), None)

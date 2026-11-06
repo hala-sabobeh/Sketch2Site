@@ -4,15 +4,20 @@ import logging
 from dataclasses import dataclass, field
 
 from app.llm.client import LLMClient, LLMError
+from app.pipeline.edit import _build_node, strip_invented_images
 from app.llm.prompts import ENRICH_SYSTEM, outline
-from app.schemas import CONTAINER_TYPES, NODE_TYPES, LayoutNode, NodePatch
+from app.schemas import CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, NodePatch
 
 log = logging.getLogger("sketch2site.ai")
+
+MAX_DRAWING_ADDITIONS = 8
+MAX_DRAWING_NODES = 40
 
 
 @dataclass
 class EnrichResult:
     patches: dict[str, NodePatch] = field(default_factory=dict)
+    additions: list[Addition] = field(default_factory=list)
     title: str | None = None
     model: str = ""
 
@@ -36,6 +41,27 @@ def build_messages(tree: LayoutNode, focus: set[str], history: list[dict],
     return [{"role": "system", "content": ENRICH_SYSTEM}, {"role": "user", "content": content}]
 
 
+def validate_additions(raw: dict, tree: LayoutNode, focus: set[str], known_text: str) -> list[Addition]:
+    additions: list[Addition] = []
+    entries = raw.get("add")
+    if not isinstance(entries, list):
+        return additions
+    index = {n.id: n for n in tree.walk()}
+    budget = [MAX_DRAWING_NODES]
+    for entry in entries[:MAX_DRAWING_ADDITIONS]:
+        if not isinstance(entry, dict):
+            continue
+        inside = entry.get("inside")
+        parent = index.get(inside)
+        if parent is None or inside not in focus or parent.type not in CONTAINER_TYPES or parent.type == "page":
+            continue
+        cleaned, _ = strip_invented_images({"op": "add", "node": entry.get("node")}, known_text)
+        node = _build_node(cleaned.get("node"), 2, budget)
+        if node is not None:
+            additions.append(Addition(node=node, position="bottom", inside=inside))
+    return additions
+
+
 def validate_patches(raw: dict, tree: LayoutNode, focus: set[str]) -> EnrichResult:
     result = EnrichResult()
     title = raw.get("title")
@@ -51,12 +77,15 @@ def validate_patches(raw: dict, tree: LayoutNode, focus: set[str]) -> EnrichResu
         if node is None or node_id not in focus or not isinstance(patch, dict) or node.type == "page":
             continue
         new_type = patch.get("type")
-        if new_type not in NODE_TYPES or new_type in {"page", "placeholder", "html", "widget"} or new_type == node.type:
+        if (new_type not in NODE_TYPES or new_type in {"page", "placeholder", "html", "widget", "group"}
+                or new_type == node.type):
             new_type = None
         elif (new_type in CONTAINER_TYPES) != (node.type in CONTAINER_TYPES) and node.children:
             new_type = None
         text = patch.get("text")
         text = text.strip()[:300] if isinstance(text, str) and text.strip() else None
+        if node.type in CONTAINER_TYPES:
+            text = None
         if node.text and text and text != node.text:
             if abs(len(text) - len(node.text)) > max(3, len(node.text) // 4):
                 text = None
@@ -75,12 +104,13 @@ async def enrich(client: LLMClient, tree: LayoutNode, focus: set[str], history: 
         return EnrichResult()
     messages = build_messages(tree, focus, history, png_b64)
     try:
-        raw, res = await client.complete_json("vision", messages, temperature=0.2, max_tokens=3000)
+        raw, res = await client.complete_json("vision", messages, temperature=0.2, max_tokens=8000)
     except LLMError as exc:
         if exc.code == "bad_json":
             log.warning("enrich: invalid JSON, keeping instant tree")
             return EnrichResult()
         raise
     out = validate_patches(raw, tree, focus)
+    out.additions = validate_additions(raw, tree, focus, " ".join(m["text"] for m in history))
     out.model = res.model
     return out

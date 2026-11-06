@@ -6,9 +6,9 @@ The language models never write the final page directly. They produce validated 
 
 ## Demo
 
-[![Sketch2Site demo preview](demo/preview.gif)](demo/cafe-menu-demo.mp4)
+[![Sketch2Site demo preview](demo/preview.gif)](demo/cafe-order-demo.mp4)
 
-**[Watch the demo (34 seconds, MP4)](demo/cafe-menu-demo.mp4).** A rough sketch becomes an online menu for a luxury cafe, is restyled through chat, and is published. The video is sped up: the session took about two minutes.
+**[Watch the demo (47 seconds, MP4)](demo/cafe-order-demo.mp4).** A rough sketch becomes an online cafe menu with a working cart, is restyled through chat, and is published. A customer then places a trial order, gets a confirmation, and the owner sees it in Orders. The video is sped up: the session took about two minutes.
 
 ## Features
 

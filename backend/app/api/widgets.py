@@ -15,7 +15,10 @@ LOADER = """<!doctype html><meta charset="utf-8"><script>
   var bytes = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/')),
     function (c) { return c.charCodeAt(0); });
   var widget = JSON.parse(new TextDecoder().decode(bytes));
-  var orderUrl = location.pathname.replace('/api/public/widget/', '/api/public/orders/') + '?embedded=1';
+  var colors = ['bg', 'text', 'accent'].map(function (name) {
+    return name + '=' + encodeURIComponent(widget.vars['--' + name] || '');
+  }).join('&');
+  var orderUrl = location.pathname.replace('/api/public/widget/', '/api/public/orders/') + '?embedded=1&' + colors;
   var vars = Object.keys(widget.vars).map(function (key) { return key + ':' + widget.vars[key]; }).join(';');
   document.open();
   document.write('<!doctype html><html dir="auto"><head><meta charset="utf-8">' +

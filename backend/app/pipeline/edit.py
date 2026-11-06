@@ -21,6 +21,7 @@ log = logging.getLogger("sketch2site.chat")
 MAX_ADDED_NODES = 60
 MAX_DEPTH = 5
 DEFAULT_WIDGET_HEIGHT = 420
+LIVE_CODE_RE = re.compile(r"<script\b|\son[a-z]+\s*=", re.IGNORECASE)
 WIDGET_BOX_PROPERTIES = {"height", "min-height", "max-height", "width", "max-width"}
 HISTORY_LIMIT = 40
 HISTORY_CHARS = 1500
@@ -50,6 +51,7 @@ class ChatResult:
 class ApplyResult:
     applied: int = 0
     skipped: int = 0
+    widget_style_refused: int = 0
     theme_id: str | None = None
 
 
@@ -204,12 +206,23 @@ def _new_id() -> str:
     return f"u:{uuid.uuid4().hex[:8]}"
 
 
+def has_live_code(html: object) -> bool:
+    return isinstance(html, str) and bool(LIVE_CODE_RE.search(html))
+
+
+def _widget_height(value: object) -> str:
+    height = value if isinstance(value, int) and not isinstance(value, bool) else DEFAULT_WIDGET_HEIGHT
+    return f"{min(max(height, 120), 1200)}px"
+
+
 def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
     if not isinstance(spec, dict) or depth > MAX_DEPTH or budget[0] <= 0:
         return None
     node_type = spec.get("type")
     if node_type not in NODE_TYPES or node_type in {"page", "placeholder"}:
         return None
+    if node_type == "html" and has_live_code(spec.get("html")):
+        node_type = "widget"
     budget[0] -= 1
     text = spec.get("text")
     layout = spec.get("layout") if spec.get("layout") in {"row", "column"} else None
@@ -236,9 +249,7 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
     if node_type in {"html", "widget"} and not node.html:
         return None
     if node_type == "widget":
-        height = spec.get("height")
-        height = height if isinstance(height, int) and not isinstance(height, bool) else DEFAULT_WIDGET_HEIGHT
-        node.css["height"] = f"{min(max(height, 120), 1200)}px"
+        node.css["height"] = _widget_height(spec.get("height"))
     if node_type == "heading":
         level = spec.get("level")
         node.props["level"] = level if isinstance(level, int) and 1 <= level <= 4 else (1 if depth == 1 else 2)
@@ -301,7 +312,8 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
         ok = False
         try:
             if kind in {"css", "style"} and target in widgets and not _only_outer_box(op):
-                ok = False
+                result.widget_style_refused += 1
+                continue
             elif kind == "style" and target == "page":
                 style = op.get("style") or {}
                 incoming = PageStyle(**{k: style.get(k) for k in ("accent", "bg", "color", "font")})
@@ -325,6 +337,15 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                 if decls:
                     p = patch_for(target)
                     p.css = {**p.css, **decls}
+                    ok = True
+            elif (kind == "html" and target in ids and target != "page" and target not in widgets
+                  and has_live_code(op.get("html"))):
+                widget = _build_node({"type": "widget", "html": op["html"], "height": op.get("height")}, 1, budget)
+                if widget is not None:
+                    user.additions.append(Addition(node=widget, position="bottom", after=target))
+                    patch_for(target).hidden = True
+                    ids.add(widget.id)
+                    widgets.add(widget.id)
                     ok = True
             elif kind == "html" and target in ids and target != "page" and isinstance(op.get("html"), str):
                 patch_for(target).html = op["html"][:MAX_HTML]

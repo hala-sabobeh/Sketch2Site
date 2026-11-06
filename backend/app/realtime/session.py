@@ -134,9 +134,12 @@ class ProjectSession:
         with db_session() as db:
             db.add(ChatMessage(project_id=self.project_id, role=role, text=text))
 
-    def add_order(self, payload: dict[str, str]) -> None:
+    def add_order(self, payload: dict[str, str]) -> int:
         with db_session() as db:
-            db.add(SiteOrder(project_id=self.project_id, payload=payload))
+            order = SiteOrder(project_id=self.project_id, payload=payload)
+            db.add(order)
+            db.flush()
+            return order.id
 
 
     def create_version(self, label: str, approved: bool = False) -> dict[str, Any]:

@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 MODELS: dict[str, list[str]] = {
-    "vision": ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free"],
+    "vision": ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free", "qwen/qwen3.7-flash"],
     "chat": ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "deepseek/deepseek-v4-flash"],
 }
 

@@ -53,16 +53,17 @@ def page_summary(page: PageStyle, theme_id: str) -> str:
 WIDGET_EXAMPLE = (
     '{"op": "add", "position": "bottom", "after": "shape:d", "inside": null, "node": {"type": "widget", "height": 480, '
     '"text": "Order cart", "html": "<style>.i{display:flex;justify-content:space-between;gap:12px;padding:8px 0;'
-    'border-bottom:1px solid var(--border)}button{background:var(--accent);color:#fff;border:0;'
+    'border-bottom:1px solid var(--border)}button{background:var(--accent);color:var(--accent-text);border:0;'
     'border-radius:var(--radius);padding:8px 14px}input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:8px}'
     "</style><div id='items'></div><p><b>Total: $<span id='total'>0</span></b></p><form data-order>"
-    "<input type='hidden' name='order' id='order'><input name='name' placeholder='Your name' required>"
+    "<input type='hidden' name='order' id='order'><input type='hidden' name='total' id='sum'><input name='name' placeholder='Your name' required>"
     "<input name='phone' placeholder='Your phone' required><button>Send trial order (no real payment)</button></form>"
-    "<script>const M=[['Bread',3],['Cake',6]],Q=M.map(()=>0);function draw(){items.innerHTML=M.map((m,i)=>"
+    "<script>const el=id=>document.getElementById(id);const M=[['Bread',3],['Cake',6]],Q=M.map(()=>0);"
+    "function draw(){el('items').innerHTML=M.map((m,i)=>"
     "`<div class='i'><span>${m[0]} $${m[1]}</span><span><button type='button' onclick='add(${i},-1)'>-</button> ${Q[i]} "
     "<button type='button' onclick='add(${i},1)'>+</button></span></div>`).join('');"
-    "total.textContent=M.reduce((s,m,i)=>s+m[1]*Q[i],0);"
-    "order.value=M.map((m,i)=>Q[i]?Q[i]+' x '+m[0]:'').filter(Boolean).join(', ')}"
+    "el('total').textContent=el('sum').value=M.reduce((s,m,i)=>s+m[1]*Q[i],0);"
+    "el('order').value=M.map((m,i)=>Q[i]?Q[i]+' x '+m[0]:'').filter(Boolean).join(', ')}"
     "function add(i,n){Q[i]=Math.max(0,Q[i]+n);draw()}draw()</script>\"}}"
 )
 
@@ -85,13 +86,31 @@ become a concrete type.
 buttons and links 1-3 words, inputs get placeholder text like "Your email".
 - Never rewrite text the user typed, except to fix obvious spelling.
 - Do not add styles unless the conversation asks for a look; leave styling to the theme.
+- Build what the drawing asks for. Treat every word written in a box as a request. Use "add" to put real \
+content inside FOCUS containers (section, card, form, navbar, sidebar, footer):
+  * Never leave a container empty. Fill a navbar with links, a footer with text, a card with a heading and a \
+short paragraph, and a section with content that fits its label.
+  * A box naming a feature gets that feature, working. Pricing, FAQ, gallery, table or stats: use a "html" node, \
+with CSS in one <style> tag, or normal elements. A contact, order or booking form: use a "form" node with \
+"input" children and a "button". A cart with totals, countdown, calculator, quiz or slider: use a "widget" node \
+with "height" in pixels and "html" holding one self-contained piece of HTML, <style> and <script>. Inside widget \
+code use single quotes or backticks, never double quotes. Reach elements only with document.getElementById, and \
+never name a variable the same as an element id. A widget has no internet or storage. Use \
+var(--text) var(--muted) var(--surface) var(--border) var(--radius) var(--accent) var(--accent-text), never \
+fixed colors. Send a cart or form result with <form data-order> and named inputs. It is a trial order with no \
+real payment, and never asks for card numbers or passwords.
+  * Do not invent image URLs, phone numbers, addresses or emails: use a clear placeholder such as \
+"[your phone number]".
+- Do not add a container's own "text"; to title it, add a heading inside it. Write in the language of the \
+labels and conversation. Never mention Sketch2Site, wireframes or sketches in the content.
 
 Allowed types: {ELEMENT_TYPES}. Containers (navbar, sidebar, footer, section, card, form, group) can only \
 become other containers; leaf elements only other leaf elements.
 
 Reply with JSON only, no prose:
-{{"title": "short site title or null", "nodes": {{"<id>": {{"type": "...", "text": "..."}}}}}}
-Omit fields you do not change. If nothing needs changing, reply {{"title": null, "nodes": {{}}}}."""
+{{"title": "short site title or null", "nodes": {{"<id>": {{"type": "...", "text": "..."}}}}, \
+"add": [{{"inside": "<FOCUS container id>", "node": {{"type": "paragraph", "text": "..."}}}}]}}
+Omit fields you do not change. If nothing needs changing, reply {{"title": null, "nodes": {{}}, "add": []}}."""
 
 
 CHAT_SYSTEM = f"""You are the website builder inside Sketch2Site. The user describes the website \
@@ -182,12 +201,15 @@ image slider, booking steps, a small game. Add it as a node with type "widget", 
 the outline. Style and css ops cannot reach inside a widget, so colors and text inside it change only this way. \
 A css op on a widget may set only its outer height, width and margin.
   Widget rules: inside the code use single quotes or backticks, never double quotes, so the JSON stays valid. \
-Keep it under 6000 characters. It has no internet access and no storage, its state resets on refresh, and it \
+Reach elements only with document.getElementById, and never name a variable the same as an element id, because \
+that breaks the code. Keep it under 6000 characters. It has no internet access and no storage, its state resets on refresh, and it \
 cannot read or change the rest of the page, so it must contain its own items. Put page-wide changes such as a \
-dark mode switch in page css instead. Use the page variables var(--accent) var(--text) var(--muted) \
-var(--surface) var(--border) var(--radius). It must fit phones, and its height is fixed, so choose enough.
+dark mode switch in page css instead. Use the page variables var(--accent) var(--accent-text) var(--text) \
+var(--muted) var(--surface) var(--border) var(--radius), never fixed colors, so it follows later style changes. \
+It must fit phones, and its height is fixed, so choose enough.
   To send a widget's result to the Orders panel, use <form data-order> with named inputs, hidden ones included, \
-and a submit button. This works on the published site; the preview does not send it.
+and a submit button. A cart must send its items and its total. Keep a cart's total visible while items are added.
+  This works on the published site; the preview does not send it.
   Use CSS instead of a widget when CSS is enough, as with a simple filter.
 These do not work: real online payment, customer accounts or login, sending email or SMS, data shared between \
 visitors, embedded players or maps.
@@ -234,11 +256,16 @@ and a submit button, and say the business will confirm the request. Input props 
 input_type (text|email|tel|number), name, and required.
 Use the current year from the request in any copyright line.
 8. Never say you did something you did not include in edits. "reply" is required and describes what \
-you actually did. A vague goal such as "make it nicer" is clear enough: act on it. But if you cannot tell \
-which element or what change the user means, as with "change it" with nothing recent to refer to, or \
-"delete the second one" when several things could be second, change nothing and ask one focused question \
-that names the options (is_question true, edits []). Use the full conversation to finish the original \
-request after the answer. Use the conversation to answer anything about earlier requests.
+you actually did. Act first: pick the most likely meaning and do it now, then say in "reply" which meaning you \
+chose, and that the user can tell you if they meant something else. The user can always undo, so vague requests \
+such as "make it nicer", "the color is ugly", "fix it", "change it" or "more" are all clear enough: improve the \
+most likely thing. Ask a question (is_question true, edits []) only when the message holds no request at all, \
+such as "??" or a greeting. When removing with an unclear target, remove the smallest likely element, never a \
+whole section, and name what you removed. Use "reset" only when the user clearly asks for a different website \
+or to start over. Pages are single pages: for "another page" add a new section with a link to it in the navbar \
+and say so. Words written in drawn boxes in the outline, such as "cart" or "countdown", are requests: when asked \
+to continue or complete the drawing, build those real features where they were drawn. Use the conversation to \
+answer anything about earlier requests.
 9. Write "reply" and "suggestions" in the language named by "Reply language" in the request. Short and plain. \
 Suggest only things that really work on a page.
 10. Custom HTML must work in every theme and on phones. Use only the page variables for text, \
@@ -247,7 +274,11 @@ repeat(auto-fit,minmax(220px,1fr)) and never fixed widths.
 
 ## Examples
 User: غيرو
-{{"reply": "شو بدك أغيّر: الألوان، النصوص، ولا قسم معيّن؟", "is_question": true, "edits": [], "suggestions": []}}
+{{"reply": "فهمت إنك بدك شكل جديد، فغيّرت الثيم والألوان. إذا قصدك شي تاني احكيلي.", "is_question": false, "edits": [
+ {{"op": "theme", "theme_id": "bold"}}], "suggestions": ["رجّع الشكل القديم", "غيّر النصوص"]}}
+
+User: ؟؟
+{{"reply": "شو بتحب أعمل بالموقع؟", "is_question": true, "edits": [], "suggestions": []}}
 
 User: put the team section before the menu
 {{"reply": "Moved the team section above the menu.", "is_question": false, "edits": [

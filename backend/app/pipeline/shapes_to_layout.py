@@ -9,6 +9,12 @@ IGNORED_KINDS = {"arrow", "highlight", "image", "video", "embed", "bookmark", "g
 TEXT_KINDS = {"text", "note"}
 CONTAINER_GEOS = {"rectangle"}
 PAGE_WIDTH_PX = 1100
+ROLE_LABELS = {
+    "footer": "footer", "فوتر": "footer", "تذييل": "footer",
+    "navbar": "navbar", "nav": "navbar", "header": "navbar", "هيدر": "navbar", "نافبار": "navbar",
+    "sidebar": "sidebar", "سايدبار": "sidebar", "شريط جانبي": "sidebar",
+    "hero": "section", "هيرو": "section",
+}
 
 
 @dataclass(eq=False)
@@ -21,6 +27,7 @@ class Item:
     text: str | None = None
     closed: bool = False
     consumed: bool = False
+    forced_type: str | None = None
 
     @property
     def x(self) -> float:
@@ -58,6 +65,8 @@ def _contains(outer: Item, inner: Item) -> bool:
         return False
     if inner.role == "mark":
         return outer.area >= inner.area * 0.9 and _overlap_area(outer, inner) >= 0.8 * inner.area
+    if inner.role == "text":
+        return _overlap_area(outer, inner) >= 0.5 * inner.area
     if outer.area <= inner.area * 1.05:
         return False
     return _overlap_area(outer, inner) >= 0.85 * inner.area
@@ -70,14 +79,24 @@ def _is_flat(w: float, h: float) -> bool:
 def _is_closed_stroke(shape: Shape) -> bool:
     pts = shape.points
     w, h = shape.w, shape.h
-    if len(pts) < 4 or w < 30 or h < 30 or w > 3 * h:
+    if len(pts) < 4 or w < 30 or h < 30:
         return False
     (x0, y0), (x1, y1) = pts[0], pts[-1]
     gap = math.hypot((x1 - x0) * w, (y1 - y0) * h)
+    if w > 3 * h:
+        return gap < 0.1 * w
     if gap < 0.35 * max(w, h):
         return True
     length = sum(math.hypot((bx - ax) * w, (by - ay) * h) for (ax, ay), (bx, by) in zip(pts, pts[1:]))
     return length >= 1.5 * (w + h)
+
+
+def _is_diagonal(shape: Shape) -> bool:
+    pts = shape.points
+    if len(pts) < 2 or shape.h < 30:
+        return False
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    return abs(x1 - x0) >= 0.7 and abs(y1 - y0) >= 0.7
 
 
 def _make_items(shapes: list[Shape]) -> list[Item]:
@@ -95,7 +114,7 @@ def _make_items(shapes: list[Shape]) -> list[Item]:
         elif s.kind == "draw" and _is_closed_stroke(s):
             item.role = "container"
             item.closed = True
-        elif s.kind in {"draw", "line"} and not _is_flat(s.w, s.h) and s.w < 3 * s.h:
+        elif s.kind in {"draw", "line"} and not _is_flat(s.w, s.h) and (s.w < 3 * s.h or _is_diagonal(s)):
             item.role = "mark"
         items.append(item)
     return items
@@ -161,6 +180,12 @@ def _classify_container(item: Item) -> None:
 
     if s.kind == "frame":
         item.node_type = "container"
+        return
+
+    role = ROLE_LABELS.get(label.casefold())
+    if role:
+        item.node_type = "container"
+        item.forced_type = role
         return
 
     if marks and not others and not label:
@@ -240,6 +265,8 @@ class _Builder:
 
 
     def container_type(self, item: Item, depth: int, top_level: list[Item]) -> str:
+        if item.forced_type:
+            return item.forced_type
         kids = [c for c in item.children if not c.consumed and c.node_type != "mark"]
         if any(c.node_type == "input" for c in kids):
             return "form"
@@ -250,7 +277,7 @@ class _Builder:
         at_edge = item.x <= self.min_x + 0.1 * content_w or item.x + item.w >= self.max_x - 0.1 * content_w
         if item.h >= 2.2 * item.w and item.h >= 0.5 * content_h and at_edge and len(top_level) >= 2:
             return "sidebar"
-        wide = item.w >= 4 * item.h
+        wide = item.w >= 4 * item.h and item.h <= max(80, 0.12 * content_h)
         if wide and len(top_level) >= 1:
             if item.y <= min(i.y for i in top_level) + 5:
                 return "navbar"

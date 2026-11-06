@@ -58,13 +58,17 @@ async def _run_enrich(session: ProjectSession, seq: int, focus: set[str]) -> Non
         for node_id, patch in result.patches.items():
             if node_id in existing:
                 session.ai_overlay.nodes[node_id] = patch
+        session.ai_overlay.additions = [
+            add for add in session.ai_overlay.additions
+            if add.inside in existing and add.inside not in focus
+        ] + result.additions
         if result.title and not session.ai_overlay.page.title:
             session.ai_overlay.page.title = result.title
         session.last_ai_tree = tree
         await asyncio.to_thread(session.persist)
         await session.broadcast(session.preview_payload("preview.ai"))
     await session.broadcast({"type": "ai.status", "state": "done", "seq": seq, "model": result.model,
-                             "changed": len(result.patches)})
+                             "changed": len(result.patches) + len(result.additions)})
 
 
 def start_chat(session: ProjectSession, text: str) -> None:
@@ -88,6 +92,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     applied = 0
     received = 0
     skipped = 0
+    widget_style_refused = 0
     undone = False
     photos_removed = 0
     known_text = " ".join([text, *(m["text"] for m in history)])
@@ -95,7 +100,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     last_shown = 0.0
 
     async def apply(ops: list[dict]) -> None:
-        nonlocal applied, last_shown, skipped, undone, photos_removed
+        nonlocal applied, last_shown, skipped, widget_style_refused, undone, photos_removed
         for op in ops:
             op, removed = edit.strip_invented_images(op, known_text)
             photos_removed += removed
@@ -123,6 +128,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
                 if outcome.theme_id:
                     session.apply_theme(outcome.theme_id)
                 skipped += outcome.skipped
+                widget_style_refused += outcome.widget_style_refused
                 if outcome.applied:
                     applied += outcome.applied
                     await session.broadcast(session.preview_payload("preview.ai"))

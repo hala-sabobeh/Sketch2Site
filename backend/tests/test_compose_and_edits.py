@@ -3,7 +3,7 @@ from app.pipeline.edit import apply_edits
 from app.pipeline.layout_to_html import render_html
 from app.pipeline.shapes_to_layout import shapes_to_layout
 from app.pipeline.tree_diff import changed_sections, diff_trees
-from app.schemas import NodePatch, Overlay, Shape
+from app.schemas import LayoutNode, NodePatch, Overlay, PageStyle, Shape
 
 
 def base_shapes():
@@ -62,3 +62,38 @@ def test_tree_diff_sections():
     assert "btn" in d.content_changed
     assert changed_sections(new, d) == {"hero"}
     assert diff_trees(new, new).empty
+
+
+def test_navigation_logo_and_order_form_render_as_interactive_elements():
+    form = LayoutNode(id="order-form", type="form", children=[
+        LayoutNode(id="customer", type="input", text="Customer name",
+                   props={"input_type": "text", "required": True}),
+        LayoutNode(id="quantity", type="input", text="Coffee quantity",
+                   props={"input_type": "number", "name": "coffee", "required": False}),
+        LayoutNode(id="submit", type="button", text="Place order"),
+    ])
+    tree = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="nav", type="navbar", children=[
+            LayoutNode(id="brand", type="logo", text="Cafe"),
+            LayoutNode(id="menu-link", type="link", text="Menu"),
+            LayoutNode(id="order-link", type="link", text="Order online"),
+        ]),
+        LayoutNode(id="menu", type="section", children=[
+            LayoutNode(id="menu-heading", type="heading", text="Our Menu"),
+        ]),
+        LayoutNode(id="order", type="section", children=[
+            LayoutNode(id="order-heading", type="heading", text="Order Online"),
+            form,
+        ]),
+    ])
+    logo = "data:image/png;base64,iVBORw0KGgo="
+    html = render_html(tree, page=PageStyle(logo_image=logo), project_id="project-123")
+
+    assert 'href="#our-menu"' in html
+    assert 'href="#order-online"' in html
+    assert 'id="our-menu"' in html and 'id="order-online"' in html
+    assert f'src="{logo}"' in html and "logo-image" in html
+    assert 'action="/api/public/orders/project-123" method="post"' in html
+    assert 'name="customer-name" required' in html
+    assert 'type="number" name="coffee" min="0"' in html
+    assert '<button type="submit"' in html

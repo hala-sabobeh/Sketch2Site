@@ -27,25 +27,34 @@ def _merged_patch(node_id: str, layers: list[Overlay]) -> NodePatch | None:
 def _insert_additions(root: LayoutNode, layers: list[Overlay]) -> None:
     existing = {n.id for n in root.walk()}
     for layer in layers:
-        for add in layer.additions:
-            if add.node.id in existing:
-                continue
-            node = add.node.model_copy(deep=True)
-            placed = False
-            if add.inside and add.inside != root.id:
-                target = root.find(add.inside)
-                if target is not None and target.type in CONTAINER_TYPES:
-                    target.children.append(node)
-                    placed = True
-            if not placed and add.after:
-                placed = _insert_after(root, add.after, node)
-            if not placed:
-                if add.position == "top":
-                    idx = 1 if root.children and root.children[0].type == "navbar" and node.type != "navbar" else 0
-                    root.children.insert(idx, node)
-                else:
-                    root.children.append(node)
-            existing.update(n.id for n in node.walk())
+        pending = [add for add in layer.additions if add.node.id not in existing]
+        while pending:
+            ready = [add for add in pending if not _waits_for_another(add, pending)] or pending
+            for add in ready:
+                if add.node.id in existing:
+                    continue
+                node = add.node.model_copy(deep=True)
+                placed = False
+                if add.inside and add.inside != root.id:
+                    target = root.find(add.inside)
+                    if target is not None and target.type in CONTAINER_TYPES:
+                        target.children.append(node)
+                        placed = True
+                if not placed and add.after:
+                    placed = _insert_after(root, add.after, node)
+                if not placed:
+                    if add.position == "top":
+                        idx = 1 if root.children and root.children[0].type == "navbar" and node.type != "navbar" else 0
+                        root.children.insert(idx, node)
+                    else:
+                        root.children.append(node)
+                existing.update(n.id for n in node.walk())
+            pending = [add for add in pending if not any(add is done for done in ready)]
+
+
+def _waits_for_another(add, pending: list) -> bool:
+    others = {n.id for other in pending if other is not add for n in other.node.walk()}
+    return bool({add.after, add.inside} & others)
 
 
 def _insert_after(root: LayoutNode, target_id: str, node: LayoutNode) -> bool:

@@ -143,3 +143,40 @@ def test_unknown_project_ws_closes():
         with pytest.raises(Exception):
             with client.websocket_connect("/ws/projects/missing") as ws:
                 ws.receive_json()
+
+
+def test_public_order_form_saves_submission_and_owner_token_protects_inbox():
+    with TestClient(app) as client:
+        project = client.post("/api/projects", json={"name": "Cafe"}).json()
+        pid = project["id"]
+        response = client.post(
+            f"/api/public/orders/{pid}",
+            headers={"host": "cafe.localhost:8000"},
+            data={"customer-name": "Sam", "phone": "555-0100", "coffee-quantity": "2"},
+        )
+        assert response.status_code == 201 and "Thank you!" in response.text
+
+        assert client.get(f"/api/projects/{pid}").json().get("owner_token") is None
+        assert client.get(f"/api/projects/{pid}/orders").status_code == 403
+        inbox = client.get(
+            f"/api/projects/{pid}/orders",
+            headers={"X-Orders-Token": project["owner_token"]},
+        )
+        assert inbox.status_code == 200
+        assert inbox.json()[0]["payload"] == {
+            "customer-name": "Sam",
+            "phone": "555-0100",
+            "coffee-quantity": "2",
+        }
+
+
+def test_logo_upload_is_validated_and_saved_as_a_version():
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={"name": "Cafe"}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            assert ws.receive_json()["type"] == "session.state"
+            ws.send_json({"type": "brand.logo", "image": "data:image/png;base64,iVBORw0KGgo="})
+            saved = recv_until(ws, "brand.logo.saved")
+            assert saved["type"] == "brand.logo.saved"
+
+        assert client.get(f"/api/projects/{pid}/versions").json()[0]["label"] == "Brand logo"

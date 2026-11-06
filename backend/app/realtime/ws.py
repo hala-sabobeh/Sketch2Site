@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
+import re
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
@@ -16,6 +18,26 @@ log = logging.getLogger("sketch2site.ws")
 router = APIRouter()
 
 MAX_PNG_B64 = 4_000_000
+MAX_LOGO_BYTES = 256_000
+
+
+def _logo_data_url(raw: object) -> str:
+    if not isinstance(raw, str) or len(raw) > 350_000:
+        raise ValueError("logo must be a small PNG, JPEG, or WebP image")
+    match = re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})", raw)
+    if not match:
+        raise ValueError("logo must be a PNG, JPEG, or WebP image")
+    data = base64.b64decode(match.group(2), validate=True)
+    if not data or len(data) > MAX_LOGO_BYTES:
+        raise ValueError("logo image must be smaller than 256 KB")
+    signatures = {
+        "png": data.startswith(b"\x89PNG\r\n\x1a\n"),
+        "jpeg": data.startswith(b"\xff\xd8\xff"),
+        "webp": len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+    }
+    if not signatures[match.group(1)]:
+        raise ValueError("image content does not match its file type")
+    return raw
 
 
 def _shapes(raw) -> list[Shape]:
@@ -88,6 +110,15 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
             text = str(msg.get("text", "")).strip()[:2000]
             if text:
                 start_chat(session, text)
+
+        elif kind == "brand.logo":
+            image = _logo_data_url(msg.get("image"))
+            async with session.lock:
+                session.user_overlay.page.logo_image = image
+                session.create_version("Brand logo")
+            await session.broadcast(session.preview_payload("preview.update"))
+            await session.broadcast({"type": "versions.changed"})
+            await session.broadcast({"type": "brand.logo.saved"})
 
         elif kind == "ping":
             await ws.send_json({"type": "pong"})

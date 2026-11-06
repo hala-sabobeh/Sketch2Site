@@ -14,6 +14,10 @@ The language models never write the final page directly. They produce validated 
 
 - **Drawing canvas:** sketch boxes, text, and freehand strokes, and the preview updates instantly.
 - **Chat-driven building:** create a full page from a one-line or detailed brief, then change it through conversation.
+- **Actionable follow-ups:** the assistant offers clickable next edits and asks a focused question when it needs a decision.
+- **Branding and navigation:** upload a logo, and generated navbar links jump to their matching sections.
+- **Working order forms:** generated order/contact forms save submissions to the builder's Orders inbox. This does not process payments.
+- **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no network or storage access. Checkout is trial only, with no real payment.
 - **Structured edits:** text, style, layout, section, and theme changes are applied as validated operations.
 - **Custom sections:** when the building blocks are not enough, the AI can write HTML and CSS for a single section, which is sanitized and scoped.
 - **English and Arabic:** requests and generated content work in both languages.

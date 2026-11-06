@@ -11,6 +11,13 @@ export interface ChatMsg {
   role: 'user' | 'assistant'
   text: string
   error?: boolean
+  suggestions?: string[]
+}
+
+export interface SiteOrder {
+  id: number
+  payload: Record<string, string>
+  created_at: string
 }
 
 export interface VersionInfo {

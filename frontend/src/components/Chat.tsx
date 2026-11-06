@@ -78,18 +78,35 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
         )}
         {messages.map((m, i) => (
           <div key={i} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-            <div
-              dir="auto"
-              className={
-                'max-w-[75%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ' +
-                (m.role === 'user'
-                  ? 'bg-ink text-white'
-                  : m.error
-                    ? 'border border-red-200 bg-red-50 text-red-800'
-                    : 'border border-line bg-white text-ink')
-              }
-            >
-              {m.text}
+            <div className="max-w-[85%] space-y-2">
+              <div
+                dir="auto"
+                className={
+                  'whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ' +
+                  (m.role === 'user'
+                    ? 'bg-ink text-white'
+                    : m.error
+                      ? 'border border-red-200 bg-red-50 text-red-800'
+                      : 'border border-line bg-white text-ink')
+                }
+              >
+                {m.text}
+              </div>
+              {m.role === 'assistant' && m.suggestions && m.suggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {m.suggestions.map((suggestion, index) => (
+                    <button
+                      key={`${i}-${index}`}
+                      type="button"
+                      className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-left text-xs text-stone-700 transition hover:border-ink hover:bg-stone-100 disabled:opacity-40"
+                      onClick={() => submit(suggestion)}
+                      disabled={thinking || !aiAvailable}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ))}

@@ -9,7 +9,7 @@ from fastapi import WebSocket
 from sqlalchemy import func, select
 
 from app.db.database import db_session
-from app.db.models import ChatMessage, Project, PublishedSite, Version
+from app.db.models import ChatMessage, Project, PublishedSite, SiteOrder, Version
 from app.pipeline.compose import compose, prune_overlay
 from app.pipeline.layout_to_html import render_html
 from app.pipeline.shapes_to_layout import shapes_to_layout
@@ -51,7 +51,7 @@ class ProjectSession:
         tree, page = self.composed()
         if theme_id and theme_id != self.theme_id:
             page = page.model_copy(update={"bg": None, "color": None, "accent": None})
-        return render_html(tree, theme_id or self.theme_id, page)
+        return render_html(tree, theme_id or self.theme_id, page, self.project_id)
 
     def apply_theme(self, theme_id: str) -> None:
         if theme_id == self.theme_id:
@@ -65,7 +65,7 @@ class ProjectSession:
         return {
             "type": kind,
             "seq": self.seq,
-            "html": render_html(tree, self.theme_id, page),
+            "html": render_html(tree, self.theme_id, page, self.project_id),
             "layout": tree.model_dump(exclude_defaults=True),
         }
 
@@ -133,6 +133,10 @@ class ProjectSession:
     def add_message(self, role: str, text: str) -> None:
         with db_session() as db:
             db.add(ChatMessage(project_id=self.project_id, role=role, text=text))
+
+    def add_order(self, payload: dict[str, str]) -> None:
+        with db_session() as db:
+            db.add(SiteOrder(project_id=self.project_id, payload=payload))
 
 
     def create_version(self, label: str, approved: bool = False) -> dict[str, Any]:

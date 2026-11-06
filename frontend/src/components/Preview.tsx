@@ -7,12 +7,13 @@ interface Props {
 }
 
 const DESKTOP_WIDTH = 1280
+const PREVIEW_SHELL =
+  '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src \'none\'"></head><body></body></html>'
 
 export function Preview({ html, viewport, building }: Props) {
   const paneRef = useRef<HTMLDivElement>(null)
   const [pane, setPane] = useState({ w: DESKTOP_WIDTH, h: 800 })
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const [initialHtml] = useState(html)
   const loaded = useRef(false)
   const latest = useRef(html)
   const buildingRef = useRef(building)
@@ -52,8 +53,8 @@ export function Preview({ html, viewport, building }: Props) {
       <iframe
         ref={frameRef}
         title="Live preview"
-        sandbox="allow-same-origin"
-        srcDoc={initialHtml}
+        sandbox="allow-same-origin allow-scripts"
+        srcDoc={PREVIEW_SHELL}
         onLoad={() => {
           loaded.current = true
           apply(latest.current)

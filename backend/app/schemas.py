@@ -24,7 +24,7 @@ class Shape(BaseModel):
 NodeType = Literal[
     "page", "navbar", "sidebar", "footer", "section", "card", "form", "group",
     "heading", "paragraph", "button", "link", "logo", "image", "input",
-    "divider", "list", "quote", "video", "map", "html", "placeholder",
+    "divider", "list", "quote", "video", "map", "html", "widget", "placeholder",
 ]
 NODE_TYPES: set[str] = set(NodeType.__args__)  # type: ignore[attr-defined]
 CONTAINER_TYPES = {"page", "navbar", "sidebar", "footer", "section", "card", "form", "group"}
@@ -41,6 +41,29 @@ STYLE_ENUMS: dict[str, set[str]] = {
 }
 COLOR_KEYS = {"bg", "color"}
 FONT_CHOICES = {"sans", "serif", "mono", "rounded", "display"}
+
+
+SENSITIVE_FIELD_RE = re.compile(
+    r"card|cvv|cvc|password|passcode|بطاق|فيزا|كلمة\s*(السر|المرور|سر)|رمز\s*(الأمان|الامان|الحماية)",
+    re.IGNORECASE,
+)
+
+
+def is_sensitive_field(label: str) -> bool:
+    return bool(SENSITIVE_FIELD_RE.search(label))
+
+
+def looks_like_card_number(value: str) -> bool:
+    digits = re.sub(r"[\s-]", "", value)
+    if not digits.isascii() or not digits.isdigit() or not 13 <= len(digits) <= 19:
+        return False
+    total = 0
+    for position, char in enumerate(reversed(digits)):
+        number = int(char)
+        if position % 2:
+            number = number * 2 - 9 if number > 4 else number * 2
+        total += number
+    return total % 10 == 0
 
 
 def clean_style(style: dict[str, Any] | None) -> dict[str, str]:
@@ -121,6 +144,7 @@ class PageStyle(BaseModel):
     color: str | None = None
     font: str | None = None
     css: str | None = None
+    logo_image: str | None = None
 
     @field_validator("accent", "bg", "color")
     @classmethod
@@ -144,6 +168,17 @@ class PageStyle(BaseModel):
     @classmethod
     def _page_css(cls, v: str | None) -> str | None:
         return v[:20_000] if v else None
+
+    @field_validator("logo_image")
+    @classmethod
+    def _logo_image(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if len(v) > 350_000 or not re.fullmatch(
+            r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}", v
+        ):
+            raise ValueError("logo must be a small PNG, JPEG, or WebP data URL")
+        return v
 
 
 class Overlay(BaseModel):

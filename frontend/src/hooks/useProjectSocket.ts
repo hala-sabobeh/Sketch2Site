@@ -21,6 +21,7 @@ export interface ProjectSocket {
   themeId: string
   siteSuffix: string
   versionsTick: number
+  ordersTick: number
   send: (msg: Record<string, unknown>) => boolean
   sendChat: (text: string) => boolean
   setCanvasHandlers: (h: CanvasHandlers | null) => void
@@ -49,6 +50,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [themeId, setThemeId] = useState('clean')
   const [siteSuffix, setSiteSuffix] = useState('')
   const [versionsTick, setVersionsTick] = useState(0)
+  const [ordersTick, setOrdersTick] = useState(0)
 
   useEffect(() => {
     if (!projectId) return
@@ -86,7 +88,21 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           setAiMessage(msg.message ?? null)
           break
         case 'chat.reply':
-          setMessages((m) => [...m, { role: 'assistant', text: msg.text, error: Boolean(msg.error) }])
+          setMessages((m) => [...m, {
+            role: 'assistant',
+            text: msg.text,
+            error: Boolean(msg.error),
+            suggestions: Array.isArray(msg.suggestions)
+              ? msg.suggestions.filter((item: unknown): item is string => typeof item === 'string').slice(0, 3)
+              : [],
+          }])
+          break
+        case 'orders.changed':
+          setOrdersTick((tick) => tick + 1)
+          break
+        case 'brand.logo.saved':
+          setVersionsTick((tick) => tick + 1)
+          window.dispatchEvent(new CustomEvent('sketch2site:toast', { detail: 'Logo added to your site.' }))
           break
         case 'canvas.load':
           latestDocRef.current = { doc: msg.doc ?? null }
@@ -103,6 +119,9 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           break
         case 'error':
           console.warn('server error', msg)
+          window.dispatchEvent(new CustomEvent('sketch2site:toast', {
+            detail: typeof msg.message === 'string' ? msg.message : 'The request could not be completed.',
+          }))
           break
       }
     }
@@ -178,6 +197,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     themeId,
     siteSuffix,
     versionsTick,
+    ordersTick,
     send,
     sendChat,
     setCanvasHandlers,

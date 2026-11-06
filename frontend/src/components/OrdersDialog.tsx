@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react'
+import { api, rememberedProjectToken } from '../lib/api'
+import type { SiteOrder } from '../types'
+
+interface Props {
+  projectId: string
+  tick: number
+  onClose: () => void
+}
+
+export function OrdersDialog({ projectId, tick, onClose }: Props) {
+  const [orders, setOrders] = useState<SiteOrder[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    api.orders(projectId, rememberedProjectToken()).then((result) => {
+      if (active) {
+        setOrders(result)
+        setError(null)
+      }
+    }).catch((e: unknown) => {
+      if (active) setError((e as Error).message)
+    })
+    return () => {
+      active = false
+    }
+  }, [projectId, tick])
+
+  return (
+    <div className="fixed inset-0 z-[700] flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="orders-title"
+        className="max-h-[80vh] w-full max-w-2xl overflow-hidden rounded-xl bg-white shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-start justify-between border-b border-line p-5">
+          <div>
+            <h2 id="orders-title" className="text-lg font-semibold">Orders & inquiries</h2>
+            <p className="mt-1 text-sm text-stone-500">Submissions from your published website.</p>
+          </div>
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </header>
+        <div className="max-h-[65vh] space-y-3 overflow-y-auto p-5">
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          {!error && orders.length === 0 && (
+            <p className="text-sm text-stone-500">No submissions yet. New requests will appear here.</p>
+          )}
+          {orders.map((order) => (
+            <article key={order.id} className="rounded-lg border border-line p-4">
+              <p className="mb-3 text-xs text-stone-500">
+                {new Date(order.created_at).toLocaleString()}
+              </p>
+              <dl className="grid gap-2 sm:grid-cols-2">
+                {Object.entries(order.payload).map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-xs capitalize text-stone-500">{label.replaceAll('-', ' ')}</dt>
+                    <dd dir="auto" className="break-words text-sm">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}

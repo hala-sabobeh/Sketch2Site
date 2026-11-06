@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
 from html import escape
+import json
+import re
 
 from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline.custom_html import render_custom
@@ -73,6 +76,9 @@ a{color:inherit}
 .logo{display:inline-flex;align-items:center;gap:10px;font-family:var(--font-heading);
   font-weight:800;font-size:1.25rem;text-decoration:none;color:var(--text)}
 .logo-mark{width:30px;height:30px;border-radius:50%;background:var(--accent);flex:none}
+.logo-image{width:36px;height:36px;object-fit:contain;flex:none}
+.section[id]{scroll-margin-top:90px}
+.navbar a:hover,.navbar a:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:5px}
 .img{background:linear-gradient(135deg,var(--surface),var(--border));border-radius:var(--radius);
   display:flex;align-items:center;justify-content:center;width:100%;overflow:hidden}
 .img svg{width:56px;height:42px;fill:var(--muted);opacity:.55}
@@ -99,11 +105,12 @@ hr.divider{border:none;border-top:1px solid var(--border);width:100%}
 .map{background-image:linear-gradient(var(--border) 1px,transparent 1px),
   linear-gradient(90deg,var(--border) 1px,transparent 1px);background-size:32px 32px}
 .custom{width:100%;overflow-wrap:anywhere}
+.widget{width:100%;border:0;display:block}
 .custom *{max-width:100%;min-width:0}
 @media (max-width:720px){.with-sidebar{grid-template-columns:1fr}
   .sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:none;
   border-bottom:1px solid var(--border)}.row{flex-direction:column}.navbar.row,.navbar{flex-direction:row;flex-wrap:wrap;
-  position:static;gap:8px 16px}.navbar>.logo:first-child{margin-right:0;width:100%}[data-wp]{width:100%!important}}
+  position:sticky;top:0;gap:8px 16px}.navbar>.logo:first-child{margin-right:auto;width:auto}[data-wp]{width:100%!important}}
 """
 
 
@@ -224,15 +231,79 @@ def _list_items(text: str | None) -> list[str]:
     return items or ["First item", "Second item", "Third item"]
 
 
-def _render(node: LayoutNode, parent_layout: str) -> str:
+def _slug(text: str) -> str:
+    return re.sub(r"-+", "-", re.sub(r"[^\w-]+", "-", text.lower(), flags=re.UNICODE)).strip("-")
+
+
+def _widget_frame(node: LayoutNode, parent_layout: str, project_id: str | None) -> str:
+    payload = json.dumps({"code": node.html or "", "vars": dict(palette_var.get() or {})})
+    encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).rstrip(b"=").decode("ascii")
+    title = escape(node.text or "Interactive section", quote=True)
+    return (f'<iframe sandbox="allow-scripts allow-forms" src="/api/public/widget/{escape(project_id or "draft", quote=True)}'
+            f'#{encoded}" title="{title}" loading="lazy"{_attrs(node, "widget", parent_layout)}></iframe>')
+
+
+def _section_anchors(tree: LayoutNode) -> tuple[dict[str, str], dict[str, str]]:
+    anchors: dict[str, str] = {}
+    targets: dict[str, str] = {}
+    used: set[str] = set()
+    sections = [node for node in tree.walk() if node.type == "section"]
+    for section in sections:
+        heading = next((node.text for node in section.walk() if node.type == "heading" and node.text), None)
+        slug = _slug(heading or section.id) or f"section-{len(anchors) + 1}"
+        base = slug
+        suffix = 2
+        while slug in used:
+            slug = f"{base}-{suffix}"
+            suffix += 1
+        used.add(slug)
+        anchors[section.id] = slug
+        if heading:
+            normalized = _slug(heading)
+            targets[normalized] = slug
+            for prefix in ("our-", "the-"):
+                if normalized.startswith(prefix):
+                    targets[normalized[len(prefix):]] = slug
+
+    link_targets: dict[str, str] = {}
+    assigned: set[str] = set()
+    for node in tree.walk():
+        if node.type not in {"link", "button"} or not node.text:
+            continue
+        label = _slug(node.text)
+        if label in {"home", "top"}:
+            link_targets[node.id] = "top"
+            continue
+        match = targets.get(label)
+        if match is None:
+            match = next(
+                (target for key, target in targets.items() if key and (key in label or label in key)),
+                None,
+            )
+        if match is None:
+            match = next((anchors[section.id] for section in sections if anchors[section.id] not in assigned), None)
+        if match:
+            link_targets[node.id] = match
+            assigned.add(match)
+    return anchors, link_targets
+
+
+def _render(node: LayoutNode, parent_layout: str, anchors: dict[str, str], link_targets: dict[str, str],
+            logo_image: str | None, project_id: str | None, in_form: bool = False,
+            field_names: dict[str, int] | None = None) -> str:
     t = node.type
+    if t == "widget":
+        return _widget_frame(node, parent_layout, project_id)
     if node.html and t != "page":
         return f"<div{_attrs(node, 'custom', parent_layout)}>{render_custom(node.html, _scope(node))}</div>"
     kids_layout = node.layout or ("row" if t == "navbar" else "column")
     children = _with_form_labels(node) if t == "form" else node.children
     surface = fixed_background_level({**node.css, **({"background": node.style["bg"]} if "bg" in node.style else {})})
     token = surface_var.set(surface) if surface is not None else None
-    inner = "".join(_render(c, kids_layout) for c in children)
+    form_context = in_form or t == "form"
+    child_fields = {} if t == "form" else field_names
+    inner = "".join(_render(c, kids_layout, anchors, link_targets, logo_image, project_id,
+                            form_context, child_fields) for c in children)
     if token is not None:
         surface_var.reset(token)
     box = "row" if kids_layout == "row" else "col"
@@ -256,11 +327,13 @@ def _render(node: LayoutNode, parent_layout: str) -> str:
     if t == "footer":
         return f"<footer{_attrs(node, f'footer {box}', parent_layout)}>{inner}</footer>"
     if t == "section":
-        return f"<section{_attrs(node, f'section {box}', parent_layout)}>{inner}</section>"
+        anchor = f' id="{escape(anchors[node.id], quote=True)}"' if node.id in anchors else ""
+        return f"<section{anchor}{_attrs(node, f'section {box}', parent_layout)}>{inner}</section>"
     if t == "card":
         return f"<div{_attrs(node, f'card {box}', parent_layout)}>{inner}</div>"
     if t == "form":
-        return f"<form{_attrs(node, f'form {box}', parent_layout)} action=\"#\">{inner}</form>"
+        action = f"/api/public/orders/{escape(project_id, quote=True)}" if project_id else "#"
+        return f'<form{_attrs(node, f"form {box}", parent_layout)} action="{action}" method="post">{inner}</form>'
     if t == "group":
         return f"<div{_attrs(node, f'group {box}', parent_layout)}>{inner}</div>"
     if t == "heading":
@@ -269,11 +342,18 @@ def _render(node: LayoutNode, parent_layout: str) -> str:
     if t == "paragraph":
         return f"<p{_attrs(node, 'paragraph', parent_layout)}>{_text(node)}</p>"
     if t == "button":
-        return f'<a href="#"{_attrs(node, "btn", parent_layout)}>{_text(node)}</a>'
+        if in_form:
+            return f'<button type="submit"{_attrs(node, "btn", parent_layout)}>{_text(node)}</button>'
+        target = link_targets.get(node.id)
+        href = f"#{escape(target, quote=True)}" if target else "#"
+        return f'<a href="{href}"{_attrs(node, "btn", parent_layout)}>{_text(node)}</a>'
     if t == "link":
-        return f'<a href="#"{_attrs(node, "link", parent_layout)}>{_text(node)}</a>'
+        target = link_targets.get(node.id)
+        href = f"#{escape(target, quote=True)}" if target else "#"
+        return f'<a href="{href}"{_attrs(node, "link", parent_layout)}>{_text(node)}</a>'
     if t == "logo":
-        mark = '<span class="logo-mark"></span>'
+        mark = (f'<img class="logo-image" src="{escape(logo_image, quote=True)}" alt="">'
+                if logo_image else '<span class="logo-mark"></span>')
         label = f"<span>{_text(node)}</span>"
         return f'<a href="#"{_attrs(node, "logo", parent_layout)}>{mark}{label}</a>'
     if t == "image":
@@ -281,10 +361,22 @@ def _render(node: LayoutNode, parent_layout: str) -> str:
         alt = f' role="img" aria-label="{escape(node.text)}"' if node.text else ""
         return f"<div{_attrs(node, cls, parent_layout)}{alt}>{IMAGE_SVG}</div>"
     if t == "input":
+        if field_names is None:
+            field_names = {}
+        label = node.text or "Your answer"
+        base_name = _slug(str(node.props.get("name") or label)) or "field"
+        field_names[base_name] = field_names.get(base_name, 0) + 1
+        name = base_name if field_names[base_name] == 1 else f"{base_name}-{field_names[base_name]}"
+        input_type = node.props.get("input_type")
+        if input_type not in {"text", "email", "tel", "number", "checkbox"}:
+            input_type = "checkbox" if node.props.get("checkbox") else "text"
+        required = " required" if node.props.get("required") else ""
         if node.props.get("checkbox"):
-            label = escape(node.text or "I agree")
-            return f'<label{_attrs(node, "check", parent_layout)}><input type="checkbox"> {label}</label>'
-        return f'<input{_attrs(node, "input", parent_layout)} placeholder="{_text(node)}">'
+            return (f'<label{_attrs(node, "check", parent_layout)}><input type="checkbox" '
+                    f'name="{escape(name, quote=True)}" value="Yes"> {escape(label)}</label>')
+        min_value = ' min="0"' if input_type == "number" else ""
+        return (f'<input type="{input_type}" name="{escape(name, quote=True)}"{required}{min_value}'
+                f'{_attrs(node, "input", parent_layout)} placeholder="{_text(node)}">')
     if t == "divider":
         return f"<hr{_attrs(node, 'divider', parent_layout)}>"
     if t == "placeholder":
@@ -301,26 +393,30 @@ def _page_css(page: PageStyle) -> str:
     return f"<style>{sheet}</style>" if sheet else ""
 
 
-def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle | None = None) -> str:
+def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle | None = None,
+                project_id: str | None = None) -> str:
     page = page or PageStyle()
     theme = get_theme(theme_id)
     pairs = adapt_palette(_var_pairs(theme, page), page.bg, page.color, page.accent)
     token = palette_var.set(pairs)
     try:
-        return _render_document(tree, page, pairs)
+        return _render_document(tree, page, pairs, project_id)
     finally:
         palette_var.reset(token)
 
 
-def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str]) -> str:
+def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str],
+                     project_id: str | None = None) -> str:
     title = escape(page.title or "My site")
+    anchors, link_targets = _section_anchors(tree)
+    render = lambda node, layout: _render(node, layout, anchors, link_targets, page.logo_image, project_id)
     sidebars = [c for c in tree.children if c.type == "sidebar"]
     if sidebars:
         main = tree.model_copy(update={"children": [c for c in tree.children if c.type != "sidebar"]})
-        side = "".join(_render(c, "column") for c in sidebars)
-        body = f'<div class="with-sidebar">{side}<main class="page">{_render(main, "column")}</main></div>'
+        side = "".join(render(c, "column") for c in sidebars)
+        body = f'<div class="with-sidebar">{side}<main id="top" class="page">{render(main, "column")}</main></div>'
     elif tree.children:
-        body = f'<main class="page">{_render(tree, "column")}</main>'
+        body = f'<main id="top" class="page">{render(tree, "column")}</main>'
     else:
         body = ('<div class="empty"><h2>Describe your website in the chat below</h2>'
                 "<p>For example: a website for a small bakery with a menu, prices, "

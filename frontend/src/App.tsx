@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Canvas } from './components/Canvas'
 import { Chat } from './components/Chat'
+import { OrdersDialog } from './components/OrdersDialog'
 import { Preview } from './components/Preview'
 import { PublishDialog } from './components/PublishDialog'
 import { StatusBadge } from './components/StatusBadge'
@@ -9,7 +10,35 @@ import { VersionHistory } from './components/VersionHistory'
 import { useProjectSocket } from './hooks/useProjectSocket'
 import { ApiError, api, rememberedProject, rememberProject } from './lib/api'
 
-type Panel = 'none' | 'themes' | 'history' | 'publish'
+type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders'
+
+async function logoDataUrl(file: File): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a PNG, JPEG, or WebP logo.')
+  }
+  if (file.size > 2_000_000) throw new Error('Choose a logo smaller than 2 MB.')
+  const image = await createImageBitmap(file)
+  const scale = Math.min(1, 512 / Math.max(image.width, image.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(image.width * scale))
+  canvas.height = Math.max(1, Math.round(image.height * scale))
+  const context = canvas.getContext('2d')
+  if (!context) {
+    image.close()
+    throw new Error('Could not prepare this image.')
+  }
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  image.close()
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82))
+  if (!blob) throw new Error('Could not prepare this image.')
+  if (blob.size > 256_000) throw new Error('This logo is too detailed. Choose a smaller image.')
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read this image.'))
+    reader.readAsDataURL(blob)
+  })
+}
 
 async function openProject(): Promise<string> {
   const saved = rememberedProject()
@@ -22,7 +51,7 @@ async function openProject(): Promise<string> {
     }
   }
   const created = await api.createProject()
-  rememberProject(created.id)
+  rememberProject(created.id, created.owner_token)
   return created.id
 }
 
@@ -33,6 +62,7 @@ export default function App() {
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop')
   const [toast, setToast] = useState<string | null>(null)
   const projectInitialization = useRef<Promise<string> | null>(null)
+  const logoInput = useRef<HTMLInputElement>(null)
   const socket = useProjectSocket(projectId)
 
   useEffect(() => {
@@ -48,10 +78,16 @@ export default function App() {
 
   const notify = useCallback((msg: string) => setToast(msg), [])
 
+  useEffect(() => {
+    const onToast = (event: Event) => notify((event as CustomEvent<string>).detail)
+    window.addEventListener('sketch2site:toast', onToast)
+    return () => window.removeEventListener('sketch2site:toast', onToast)
+  }, [notify])
+
   const newProject = async () => {
     try {
       const p = await api.createProject()
-      rememberProject(p.id)
+      rememberProject(p.id, p.owner_token)
       setPanel('none')
       setProjectId(p.id)
     } catch (e) {
@@ -74,6 +110,17 @@ export default function App() {
     try {
       const v = await api.approve(projectId)
       notify(`Approved as v${v.number}. Ready to publish.`)
+    } catch (e) {
+      notify((e as Error).message)
+    }
+  }
+
+  const uploadLogo = async (file: File) => {
+    try {
+      const image = await logoDataUrl(file)
+      if (!socket.send({ type: 'brand.logo', image })) {
+        throw new Error('Not connected to the backend. Reconnect and try again.')
+      }
     } catch (e) {
       notify((e as Error).message)
     }
@@ -106,9 +153,26 @@ export default function App() {
         </div>
         <StatusBadge conn={socket.conn} aiState={socket.aiState} aiMessage={socket.aiMessage} instantMs={socket.instantMs} />
         <div className="ml-auto flex items-center gap-2">
+          <button className="btn" onClick={() => logoInput.current?.click()} disabled={!projectId}>
+            Add logo
+          </button>
+          <input
+            ref={logoInput}
+            className="hidden"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void uploadLogo(file)
+              event.target.value = ''
+            }}
+          />
           <button className="btn" onClick={newProject}>New</button>
           <button className="btn" onClick={undo} disabled={!projectId} title="Go back to the previous saved version">Undo change</button>
           <button className="btn" onClick={() => setPanel(panel === 'history' ? 'none' : 'history')}>History</button>
+          <button className="btn" onClick={() => setPanel(panel === 'orders' ? 'none' : 'orders')} disabled={!projectId}>
+            Orders
+          </button>
           <button className="btn" onClick={() => setPanel(panel === 'themes' ? 'none' : 'themes')}>Styles</button>
           <button className="btn" onClick={approve} disabled={!projectId}>Approve</button>
           <button className="btn btn-primary" onClick={() => setPanel('publish')} disabled={!projectId}>
@@ -181,6 +245,9 @@ export default function App() {
           }}
           onClose={() => setPanel('none')}
         />
+      )}
+      {panel === 'orders' && projectId && (
+        <OrdersDialog projectId={projectId} tick={socket.ordersTick} onClose={() => setPanel('none')} />
       )}
 
       {toast && (

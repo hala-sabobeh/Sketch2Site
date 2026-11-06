@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import secrets
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.config import settings
 from app.db.database import db_session
-from app.db.models import Project
+from app.db.models import Project, ProjectOrderKey
 from app.llm.client import CALL_LOG
 from app.realtime.session import ProjectSession, manager
 from app.schemas import CreateProject
@@ -31,7 +33,9 @@ def create_project(body: CreateProject) -> dict:
         project = Project(name=body.name.strip()[:120] or "Untitled site", state={})
         db.add(project)
         db.flush()
-        return {"id": project.id, "name": project.name}
+        owner_token = secrets.token_urlsafe(32)
+        db.add(ProjectOrderKey(project_id=project.id, token=owner_token))
+        return {"id": project.id, "name": project.name, "owner_token": owner_token}
 
 
 @router.get("/projects")

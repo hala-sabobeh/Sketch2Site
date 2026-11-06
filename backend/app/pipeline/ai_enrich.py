@@ -51,7 +51,7 @@ def validate_patches(raw: dict, tree: LayoutNode, focus: set[str]) -> EnrichResu
         if node is None or node_id not in focus or not isinstance(patch, dict) or node.type == "page":
             continue
         new_type = patch.get("type")
-        if new_type not in NODE_TYPES or new_type in {"page", "placeholder", "html"} or new_type == node.type:
+        if new_type not in NODE_TYPES or new_type in {"page", "placeholder", "html", "widget"} or new_type == node.type:
             new_type = None
         elif (new_type in CONTAINER_TYPES) != (node.type in CONTAINER_TYPES) and node.children:
             new_type = None

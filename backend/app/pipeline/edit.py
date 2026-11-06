@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import date
 from dataclasses import dataclass, field
@@ -13,12 +14,27 @@ from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML
 from app.pipeline.safe_css import clean_declarations
 from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, NodePatch, Overlay,
-                         PageStyle, clean_style)
+                         PageStyle, clean_style, is_sensitive_field)
 
 log = logging.getLogger("sketch2site.chat")
 
 MAX_ADDED_NODES = 60
 MAX_DEPTH = 5
+DEFAULT_WIDGET_HEIGHT = 420
+WIDGET_BOX_PROPERTIES = {"height", "min-height", "max-height", "width", "max-width"}
+HISTORY_LIMIT = 40
+HISTORY_CHARS = 1500
+ARABIZI_WORDS = {
+    "bdi", "biddi", "baddi", "badi", "bdy", "bde", "bidi", "ykon", "ykoon", "yekon", "khali", "khalli", "5ali",
+    "khaleh", "ghayer", "ghayyer", "3'ayer", "3ayez", "3ayz", "mesh", "msh", "kaman", "kteer", "shway", "shwai",
+    "halla", "hala2", "akbar", "as8ar", "asghar", "loono", "lono", "ahmar", "azra2",
+    "sheel", "shil", "dayef", "deef", "7ot", "7ott", "3ashan", "3shan", "shu", "shou", "eshi", "ishi",
+}
+REPLY_RE = re.compile(r'"reply"\s*:\s*"(.*?)"\s*,\s*"is_question"\s*:\s*(true|false)', re.DOTALL)
+TRUSTED_IMAGE_PREFIX = "https://i.ytimg.com/"
+IMG_TAG_RE = re.compile(r'<img\b[^>]*?\bsrc\s*=\s*["\']?(https?://[^"\'\s>]+)[^>]*>', re.IGNORECASE)
+CSS_URL_RE = re.compile(r'url\(\s*["\']?(https?://[^"\')\s]+)', re.IGNORECASE)
+CSS_URL_DECL_RE = re.compile(r'[a-z-]+\s*:[^;{}]*url\(\s*["\']?(https?://[^"\')\s]+)[^;{}]*;?', re.IGNORECASE)
 
 
 @dataclass
@@ -26,6 +42,7 @@ class ChatResult:
     reply: str
     is_question: bool = False
     edits: list[dict] = field(default_factory=list)
+    suggestions: list[str] = field(default_factory=list)
     model: str = ""
 
 
@@ -36,14 +53,122 @@ class ApplyResult:
     theme_id: str | None = None
 
 
+def is_arabic(text: str) -> bool:
+    return any("\u0600" <= ch <= "\u06ff" for ch in text)
+
+
+def is_arabizi(text: str) -> bool:
+    words = set(re.findall(r"[a-z0-9]+", text.lower()))
+    return bool(words & ARABIZI_WORDS)
+
+
+def speaks_arabic(text: str) -> bool:
+    return is_arabic(text) or is_arabizi(text)
+
+
+def reply_language(message: str) -> str:
+    if speaks_arabic(message):
+        return "Arabic, in Arabic script"
+    return "the same language as the user's latest message, even if earlier messages used another language"
+
+
+def recover_reply(raw_text: str) -> tuple[str, bool]:
+    match = REPLY_RE.search(raw_text)
+    if match is None:
+        return "", False
+    reply = match.group(1).replace('\\"', '"').replace("\\n", " ").strip()
+    return reply, match.group(2) == "true"
+
+
+def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:
+    removed = 0
+
+    def known(url: str) -> bool:
+        return url in known_text or url.startswith(TRUSTED_IMAGE_PREFIX)
+
+    def clean_html(html: str) -> str:
+        nonlocal removed
+
+        def drop_tag(match: re.Match) -> str:
+            nonlocal removed
+            if known(match.group(1)):
+                return match.group(0)
+            removed += 1
+            return ""
+
+        return IMG_TAG_RE.sub(drop_tag, clean_css_text(html))
+
+    def clean_css_text(css: str) -> str:
+        nonlocal removed
+
+        def drop_declaration(match: re.Match) -> str:
+            nonlocal removed
+            if known(match.group(1)):
+                return match.group(0)
+            removed += 1
+            return ""
+
+        return CSS_URL_DECL_RE.sub(drop_declaration, css)
+
+    def clean_css(css: object) -> object:
+        nonlocal removed
+        if isinstance(css, str):
+            return clean_css_text(css)
+        if not isinstance(css, dict):
+            return css
+        kept = {}
+        for key, value in css.items():
+            urls = CSS_URL_RE.findall(value) if isinstance(value, str) else []
+            if any(not known(url) for url in urls):
+                removed += 1
+            else:
+                kept[key] = value
+        return kept
+
+    def clean_node(node: object) -> object:
+        if not isinstance(node, dict):
+            return node
+        out = dict(node)
+        if isinstance(out.get("html"), str):
+            out["html"] = clean_html(out["html"])
+        if "css" in out:
+            out["css"] = clean_css(out["css"])
+        if isinstance(out.get("children"), list):
+            out["children"] = [clean_node(child) for child in out["children"]]
+        return out
+
+    return clean_node(op) if "node" not in op else {**clean_node(op), "node": clean_node(op["node"])}, removed
+
+
+FALLBACKS = {
+    "done": ("Done. The page is updated.", "تم، وتحدّثت الصفحة."),
+    "needs_photo": ("I can't use a photo without its link, so I left the image placeholder as it is. "
+                    "Send me an https link to the photo and I'll add it.",
+                    "ما بقدر أحط صورة بدون رابطها، فخليت مكان الصورة زي ما هو. ابعتلي رابط https للصورة وبضيفها."),
+    "dropped": ("The connection dropped, but I applied what was finished.",
+                "انقطع الاتصال، بس طبّقت اللي خلص."),
+    "failed": ("I could not apply that change to the page, so nothing changed. Please try describing it differently.",
+               "ما قدرت أطبّق هاد التعديل، فما تغيّر شي. ممكن توصفه بطريقة تانية؟"),
+    "partial": ("Note: {count} of these changes could not be applied.",
+                "ملاحظة: في {count} من هاي التعديلات ما انطبقت."),
+}
+
+
+def fallback_text(kind: str, message: str, **values: object) -> str:
+    english, arabic = FALLBACKS[kind]
+    return (arabic if speaks_arabic(message) else english).format(**values)
+
+
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
                    message: str) -> list[dict]:
     msgs: list[dict] = [{"role": "system", "content": CHAT_SYSTEM}]
-    for m in history[-10:]:
-        msgs.append({"role": "assistant" if m["role"] == "assistant" else "user", "content": m["text"]})
+    for m in history[-HISTORY_LIMIT:]:
+        msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
+                     "content": m["text"][:HISTORY_CHARS]})
     msgs.append({
         "role": "user",
-        "content": f"Current year: {date.today().year}\nCurrent page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\nUser: {message}",
+        "content": f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
+                   f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\nUser: {message}",
     })
     return msgs
 
@@ -61,8 +186,18 @@ async def run_chat(client: LLMClient, tree: LayoutNode, page: PageStyle, theme_i
         raise
     reply = raw.get("reply") if isinstance(raw.get("reply"), str) else ""
     edits = raw.get("edits") if isinstance(raw.get("edits"), list) else []
+    suggestions = clean_suggestions(raw.get("suggestions"))
+    is_question = bool(raw.get("is_question"))
     return ChatResult(reply=reply.strip() or "Done.", is_question=bool(raw.get("is_question")),
-                      edits=[e for e in edits if isinstance(e, dict)], model=res.model)
+                      edits=[e for e in edits if isinstance(e, dict)],
+                      suggestions=[] if is_question else suggestions, model=res.model)
+
+
+def clean_suggestions(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [item.strip()[:120] for item in raw
+            if isinstance(item, str) and item.strip()][:3]
 
 
 def _new_id() -> str:
@@ -84,8 +219,26 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
                       style=clean_style(spec.get("style") if isinstance(spec.get("style"), dict) else {}),
                       css=clean_declarations(spec.get("css")) if spec.get("css") else {},
                       html=html[:MAX_HTML] if isinstance(html, str) and html.strip() else None)
-    if node_type == "html" and not node.html:
+    if node_type == "input":
+        props = spec.get("props") if isinstance(spec.get("props"), dict) else {}
+        if is_sensitive_field(f"{text or ''} {props.get('name') or ''}"):
+            return None
+        input_type = props.get("input_type")
+        if input_type in {"text", "email", "tel", "number", "checkbox"}:
+            node.props["input_type"] = input_type
+        name = props.get("name")
+        if isinstance(name, str) and name.strip():
+            node.props["name"] = name.strip()[:80]
+        if isinstance(props.get("required"), bool):
+            node.props["required"] = props["required"]
+        if input_type == "checkbox":
+            node.props["checkbox"] = True
+    if node_type in {"html", "widget"} and not node.html:
         return None
+    if node_type == "widget":
+        height = spec.get("height")
+        height = height if isinstance(height, int) and not isinstance(height, bool) else DEFAULT_WIDGET_HEIGHT
+        node.css["height"] = f"{min(max(height, 120), 1200)}px"
     if node_type == "heading":
         level = spec.get("level")
         node.props["level"] = level if isinstance(level, int) and 1 <= level <= 4 else (1 if depth == 1 else 2)
@@ -101,9 +254,42 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
     return node
 
 
+def _only_outer_box(op: dict) -> bool:
+    css = op.get("css")
+    return op.get("op") == "css" and isinstance(css, dict) and bool(css) and all(
+        key in WIDGET_BOX_PROPERTIES or key.startswith("margin") for key in css)
+
+
+def _move(user: Overlay, target: str, op: dict, ids: set[str]) -> bool:
+    after = op.get("after") if op.get("after") in ids else None
+    inside = op.get("inside") if op.get("inside") in ids else None
+    position = op.get("position")
+    if after is None and inside is None and position not in {"top", "bottom"}:
+        return False
+    for index, addition in enumerate(user.additions):
+        if addition.node.id == target:
+            node, parent = addition.node, None
+        else:
+            parent = next((p for p in addition.node.walk() if any(c.id == target for c in p.children)), None)
+            if parent is None:
+                continue
+            node = next(c for c in parent.children if c.id == target)
+        if {after, inside} & {n.id for n in node.walk()}:
+            return False
+        if parent is None:
+            user.additions.pop(index)
+        else:
+            parent.children.remove(node)
+        user.additions.append(Addition(node=node, position="top" if position == "top" else "bottom",
+                                       after=after, inside=inside))
+        return True
+    return False
+
+
 def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResult:
     result = ApplyResult()
     ids = {n.id for n in tree.walk()}
+    widgets = {n.id for n in tree.walk() if n.type == "widget"}
     budget = [MAX_ADDED_NODES]
 
     def patch_for(node_id: str) -> NodePatch:
@@ -114,7 +300,9 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
         target = op.get("target")
         ok = False
         try:
-            if kind == "style" and target == "page":
+            if kind in {"css", "style"} and target in widgets and not _only_outer_box(op):
+                ok = False
+            elif kind == "style" and target == "page":
                 style = op.get("style") or {}
                 incoming = PageStyle(**{k: style.get(k) for k in ("accent", "bg", "color", "font")})
                 for key, value in incoming.model_dump().items():
@@ -124,7 +312,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
             elif kind == "reset":
                 user.nodes.clear()
                 user.additions.clear()
-                user.page = PageStyle()
+                user.page = PageStyle(logo_image=user.page.logo_image)
                 ids = {n.id for n in tree.walk() if not n.id.startswith("u:")}
                 ok = True
             elif kind == "css" and target == "page":
@@ -150,7 +338,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
             elif kind == "text" and target in ids and isinstance(op.get("text"), str):
                 patch_for(target).text = op["text"].strip()[:2000]
                 ok = True
-            elif kind == "retype" and target in ids and op.get("type") in NODE_TYPES - {"page", "placeholder", "html"}:
+            elif kind == "retype" and target in ids and op.get("type") in NODE_TYPES - {"page", "placeholder", "html", "widget"}:
                 patch_for(target).type = op["type"]
                 ok = True
             elif kind == "remove" and target in ids and target != "page":
@@ -168,6 +356,8 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     user.additions.append(Addition(node=node, position=position, after=after, inside=inside))
                     ids.update(n.id for n in node.walk())
                     ok = True
+            elif kind == "move" and target in ids and target != "page":
+                ok = _move(user, target, op, ids)
             elif kind == "title" and isinstance(op.get("text"), str):
                 user.page.title = PageStyle(title=op["text"]).title
                 ok = True

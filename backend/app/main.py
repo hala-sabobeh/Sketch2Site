@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
-from app.api import projects, versions
+from app.api import orders, projects, versions, widgets
 from app.config import settings
 from app.db.database import init_db
 from app.llm.client import llm
@@ -53,6 +53,8 @@ def _site_from_host(host: str) -> str | None:
 
 @app.middleware("http")
 async def published_sites(request: Request, call_next):
+    if request.url.path.startswith("/api/"):
+        return await call_next(request)
     name = _site_from_host(request.headers.get("host", ""))
     if name is not None:
         html = read_site(name)
@@ -72,4 +74,6 @@ def site_by_path(name: str) -> HTMLResponse:
 
 app.include_router(projects.router)
 app.include_router(versions.router)
+app.include_router(orders.router)
+app.include_router(widgets.router)
 app.include_router(ws.router)

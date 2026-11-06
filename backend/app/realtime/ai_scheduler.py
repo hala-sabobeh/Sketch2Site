@@ -74,7 +74,7 @@ def start_chat(session: ProjectSession, text: str) -> None:
 
 
 async def _run_chat(session: ProjectSession, text: str) -> None:
-    history = await asyncio.to_thread(session.history, 10)
+    history = await asyncio.to_thread(session.history, edit.HISTORY_LIMIT)
     await asyncio.to_thread(session.add_message, "user", text)
     if not settings.ai_available:
         reply = "AI is off. Add your OPENROUTER_API_KEY to backend/.env and restart the server."
@@ -87,12 +87,33 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     messages = edit.build_messages(tree, page, session.theme_id, history, text)
     applied = 0
     received = 0
+    skipped = 0
+    undone = False
+    photos_removed = 0
+    known_text = " ".join([text, *(m["text"] for m in history)])
 
     last_shown = 0.0
 
     async def apply(ops: list[dict]) -> None:
-        nonlocal applied, last_shown
+        nonlocal applied, last_shown, skipped, undone, photos_removed
         for op in ops:
+            op, removed = edit.strip_invented_images(op, known_text)
+            photos_removed += removed
+            if removed and op.get("op") == "html":
+                continue
+            if op.get("op") == "undo":
+                async with session.lock:
+                    target = session.undo_target()
+                    version = await asyncio.to_thread(session.restore_version, target) if target else None
+                if version:
+                    undone = True
+                    applied += 1
+                    await session.broadcast({"type": "canvas.load", "doc": session.doc})
+                    await session.broadcast(session.preview_payload("preview.update"))
+                    await session.broadcast({"type": "versions.changed"})
+                else:
+                    skipped += 1
+                continue
             wait = settings.edit_pace_s - (time.monotonic() - last_shown)
             if wait > 0 and applied:
                 await asyncio.sleep(wait)
@@ -101,6 +122,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
                 outcome = edit.apply_edits([op], session.user_overlay, current)
                 if outcome.theme_id:
                     session.apply_theme(outcome.theme_id)
+                skipped += outcome.skipped
                 if outcome.applied:
                     applied += outcome.applied
                     await session.broadcast(session.preview_payload("preview.ai"))
@@ -128,6 +150,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
 
     reply: str
     is_question = False
+    suggestions: list[str] = []
     model = info.model
     if raw is None and received == 0:
         try:
@@ -143,23 +166,38 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
             received = len(result.edits)
             await apply(result.edits)
         reply, is_question, model = result.reply, result.is_question, result.model
+        suggestions = result.suggestions
     else:
-        raw = raw or {}
+        if raw is None:
+            recovered, was_question = edit.recover_reply(info.text)
+            raw = {"reply": recovered, "is_question": was_question}
         reply = raw.get("reply") if isinstance(raw.get("reply"), str) and raw.get("reply").strip() else ""
         is_question = bool(raw.get("is_question"))
+        suggestions = edit.clean_suggestions(raw.get("suggestions"))
         if raw.get("edits") and isinstance(raw["edits"], list) and len(raw["edits"]) > received:
             await apply([e for e in raw["edits"][received:] if isinstance(e, dict)])
         if not reply:
-            reply = "Done." if not stream_error else "The connection dropped, but I applied what was finished."
+            reply = edit.fallback_text("dropped" if stream_error else "done", text)
 
-    if applied:
+    if is_question:
+        suggestions = []
+    if applied and not undone:
         async with session.lock:
             await asyncio.to_thread(session.create_version, f"Chat: {text[:80]}")
         await session.broadcast({"type": "versions.changed"})
-    elif received:
-        reply += " (Note: that change could not be applied to the page. Try wording it differently.)"
+    if photos_removed and not applied:
+        reply = edit.fallback_text("needs_photo", text)
+        suggestions = []
+    elif received and not applied:
+        reply = edit.fallback_text("failed", text)
+        suggestions = []
+    elif photos_removed:
+        reply += " " + edit.fallback_text("needs_photo", text)
+    elif skipped:
+        reply += " " + edit.fallback_text("partial", text, count=skipped)
     await asyncio.to_thread(session.add_message, "assistant", reply)
-    await session.broadcast({"type": "chat.reply", "text": reply, "is_question": is_question, "applied": applied})
+    await session.broadcast({"type": "chat.reply", "text": reply, "is_question": is_question,
+                             "suggestions": suggestions, "applied": applied})
     await session.broadcast({"type": "ai.status", "state": "done", "seq": session.seq, "model": model})
 
 

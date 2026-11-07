@@ -155,6 +155,8 @@ FALLBACKS = {
     "crashed": ("Something went wrong while I was working on that. Anything already on the page is saved. "
                 "Please try again.",
                 "صار خطأ وأنا بشتغل على طلبك. اللي ظهر بالصفحة محفوظ. جرّب مرة تانية."),
+    "slow_down": ("That's a lot of requests in a short time. Please wait a minute.",
+                  "طلبات كتير بوقت قصير. استنى دقيقة لو سمحت."),
     "busy": ("I'm still working on your last request. Send this again when it finishes.",
              "لسا بشتغل على طلبك السابق. ابعت هاد الطلب لما يخلص."),
     "partial": ("Note: {count} of these changes could not be applied.",

@@ -127,7 +127,7 @@ export const api = {
   restore: (id: string, versionId: number) => owned<VersionInfo>(id, `/versions/${versionId}/restore`, 'POST'),
   undo: (id: string) => owned<VersionInfo>(id, '/undo', 'POST'),
   themes: (id: string) => owned<ThemeOption[]>(id, '/themes'),
-  orders: (id: string) => owned<SiteOrder[]>(id, '/orders'),
+  orders: (id: string, before?: number) => owned<SiteOrder[]>(id, before ? `/orders?before=${before}` : '/orders'),
   selectTheme: (id: string, themeId: string) => owned<VersionInfo>(id, '/theme', 'POST', { theme_id: themeId }),
   approve: (id: string) => owned<VersionInfo>(id, '/approve', 'POST'),
   publish: (id: string, siteName: string) => owned<PublishedSite>(id, '/publish', 'POST', { site_name: siteName }),

@@ -231,6 +231,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
 def _friendly(exc: LLMError) -> str:
     return {
         "rate_limited": "The free model is rate limited right now. Try again in a minute.",
+        "daily_limit": "The AI limit for today was reached. Your site is safe, and you can continue tomorrow.",
         "ai_disabled": "AI is off. Add your OPENROUTER_API_KEY to backend/.env.",
         "network": "Could not reach the AI provider. Check your internet connection.",
     }.get(exc.code, f"AI error: {str(exc)[:160]}")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import re
 
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 
 from app.api.auth import owns_project
 from app.config import settings
+from app.limits import limiter
 from app.pipeline import edit
 from app.publish.local import site_suffix
 from app.realtime.ai_scheduler import schedule_ai, start_chat
@@ -87,8 +89,12 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
             "site_suffix": site_suffix(),
         })
         while True:
-            msg = await ws.receive_json()
-            await _handle(session, ws, msg)
+            raw = await ws.receive_text()
+            if len(raw) > settings.max_socket_message_bytes:
+                await ws.send_json({"type": "error", "code": "too_large",
+                                    "message": "This drawing is too large to save. Remove some of it and try again."})
+                continue
+            await _handle(session, ws, json.loads(raw))
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # noqa: BLE001
@@ -118,15 +124,21 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
     try:
         if kind in {"shapes.snapshot", "shapes.diff"}:
             seq = int(msg.get("seq", 0))
+            incoming = len(msg.get("shapes") or []) + len(msg.get("added") or [])
             async with session.lock:
+                if incoming + (0 if kind == "shapes.snapshot" else len(session.shapes)) > settings.max_shapes:
+                    await ws.send_json({"type": "error", "code": "too_many_shapes",
+                                        "message": f"A drawing can have up to {settings.max_shapes} shapes."})
+                    return
                 if kind == "shapes.snapshot":
-                    ms = session.apply_shapes(snapshot=_shapes(msg.get("shapes")), seq=seq)
+                    ms = await asyncio.to_thread(session.apply_shapes, snapshot=_shapes(msg.get("shapes")), seq=seq)
                 else:
-                    ms = session.apply_shapes(added=_shapes(msg.get("added")), updated=_shapes(msg.get("updated")),
-                                              removed=[str(r) for r in msg.get("removed") or []], seq=seq)
+                    ms = await asyncio.to_thread(session.apply_shapes, added=_shapes(msg.get("added")),
+                                                 updated=_shapes(msg.get("updated")),
+                                                 removed=[str(r) for r in msg.get("removed") or []], seq=seq)
                 if session.cancel_ai():
                     log.debug("AI pass cancelled by new drawing")
-                payload = session.preview_payload("preview.instant")
+                payload = await asyncio.to_thread(session.preview_payload, "preview.instant")
             payload["ms"] = round(ms, 2)
             await session.broadcast(payload)
 
@@ -146,6 +158,9 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
             text = str(msg.get("text", "")).strip()[:2000]
             if text and session.chat_tasks:
                 await ws.send_json({"type": "error", "code": "busy", "message": edit.fallback_text("busy", text)})
+            elif text and not limiter.allow(f"chat:{session.project_id}", settings.chats_per_minute, 60):
+                await ws.send_json({"type": "error", "code": "rate_limited",
+                                    "message": edit.fallback_text("slow_down", text)})
             elif text:
                 start_chat(session, text)
 

@@ -8,15 +8,19 @@ interface Props {
   onClose: () => void
 }
 
+const PAGE_SIZE = 100
+
 export function OrdersDialog({ projectId, tick, onClose }: Props) {
   const [orders, setOrders] = useState<SiteOrder[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [hasMore, setHasMore] = useState(false)
 
   useEffect(() => {
     let active = true
     api.orders(projectId).then((result) => {
       if (active) {
         setOrders(result)
+        setHasMore(result.length === PAGE_SIZE)
         setError(null)
       }
     }).catch((e: unknown) => {
@@ -26,6 +30,16 @@ export function OrdersDialog({ projectId, tick, onClose }: Props) {
       active = false
     }
   }, [projectId, tick])
+
+  const loadMore = async () => {
+    try {
+      const older = await api.orders(projectId, orders[orders.length - 1]?.id)
+      setOrders((rows) => [...rows, ...older])
+      setHasMore(older.length === PAGE_SIZE)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-[700] flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -63,6 +77,7 @@ export function OrdersDialog({ projectId, tick, onClose }: Props) {
               </dl>
             </article>
           ))}
+          {hasMore && <button type="button" className="btn w-full" onClick={() => void loadMore()}>Show older submissions</button>}
         </div>
       </section>
     </div>

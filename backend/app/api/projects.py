@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete
 
 from app.api.auth import owns_project, require_owner
 from app.config import settings
 from app.db.database import db_session
 from app.db.models import ChatMessage, Project, ProjectOrderKey, PublishedSite, SiteOrder, Version
+from app.limits import client_ip, enforce
 from app.llm.client import CALL_LOG
 from app.publish import local
 from app.realtime.session import ProjectSession, manager
@@ -43,7 +44,9 @@ def health() -> dict:
 
 
 @router.post("/projects", status_code=201)
-def create_project(body: CreateProject) -> dict:
+def create_project(body: CreateProject, request: Request) -> dict:
+    enforce(f"projects:{client_ip(request)}", settings.projects_per_hour, 3600,
+            "Too many new sites from this address. Try again later.")
     with db_session() as db:
         project = Project(name=body.name.strip()[:120] or DEFAULT_NAME, state={})
         db.add(project)

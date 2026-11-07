@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient as FastAPITestClient
 from app.config import settings
 from app.llm.client import LLMResult
 from app.main import app
+from tests.helpers import publish_site
 
 
 class FakeLLM:
@@ -223,6 +224,7 @@ def test_unknown_project_ws_closes():
 def test_public_order_form_saves_submission_and_owner_token_protects_inbox():
     with TestClient(app) as client:
         project = client.post("/api/projects", json={"name": "Cafe"}).json()
+        publish_site(client, project["id"])
         pid = project["id"]
         response = client.post(
             f"/api/public/orders/{pid}",

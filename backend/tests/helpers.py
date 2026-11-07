@@ -38,3 +38,8 @@ class OwnerClient(TestClient):
         inner = super().websocket_connect(url, *args, **kwargs)
         match = re.search(r"/ws/projects/([\w-]+)", url)
         return _AuthedSocket(inner, self.owner_tokens.get(match.group(1), "") if match else "")
+
+
+def publish_site(client, project_id):
+    client.post(f"/api/projects/{project_id}/approve")
+    assert client.post(f"/api/projects/{project_id}/publish", json={"site_name": project_id}).status_code == 200

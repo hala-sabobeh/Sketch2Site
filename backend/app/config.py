@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     disable_reasoning: bool = True
     debug_endpoints: bool = False
 
+    orders_per_minute: int = 10
+    orders_per_day: int = 2000
+    projects_per_hour: int = 30
+    chats_per_minute: int = 20
+    llm_calls_per_day: int = 2000
+    max_shapes: int = 1000
+    max_socket_message_bytes: int = 8_000_000
+
     frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     @property

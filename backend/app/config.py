@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     chats_per_minute: int = 20
     llm_calls_per_day: int = 2000
     max_shapes: int = 1000
+    max_sessions: int = 200
+    max_versions_per_project: int = 50
+    llm_cache_rows: int = 2000
     max_socket_message_bytes: int = 8_000_000
 
     frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]

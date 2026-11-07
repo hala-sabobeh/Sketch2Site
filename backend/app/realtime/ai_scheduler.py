@@ -8,7 +8,7 @@ from app.config import settings
 from app.llm.client import LLMError, StreamInfo, llm, parse_json
 from app.pipeline import ai_enrich, edit
 from app.pipeline.tree_diff import changed_sections, diff_trees
-from app.realtime.session import ProjectSession
+from app.realtime.session import ProjectSession, manager
 
 log = logging.getLogger("sketch2site.ai")
 
@@ -80,6 +80,7 @@ def start_chat(session: ProjectSession, text: str) -> None:
     task = asyncio.create_task(_guarded_chat(session, text))
     session.chat_tasks.add(task)
     task.add_done_callback(session.chat_tasks.discard)
+    task.add_done_callback(lambda _: manager.release_if_idle(session))
 
 
 async def _guarded_chat(session: ProjectSession, text: str) -> None:

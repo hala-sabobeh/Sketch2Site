@@ -102,6 +102,7 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
     finally:
         session.sockets.discard(ws)
         await session.release_editor(ws)
+        await asyncio.to_thread(manager.release_if_idle, session)
 
 
 async def _authenticated(ws: WebSocket, project_id: str) -> bool | None:

@@ -52,7 +52,7 @@ export function Preview({ html, viewport, building }: Props) {
   const scale = Math.min(1, pane.w / DESKTOP_WIDTH)
 
   return (
-    <div ref={paneRef} className="flex h-full w-full justify-center overflow-hidden bg-stone-100">
+    <div ref={paneRef} dir="ltr" className="flex h-full w-full justify-center overflow-hidden bg-stone-100">
       <iframe
         ref={frameRef}
         title="Live preview"

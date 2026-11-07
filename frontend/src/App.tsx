@@ -9,6 +9,7 @@ import { StatusBadge } from './components/StatusBadge'
 import { ThemePicker } from './components/ThemePicker'
 import { VersionHistory } from './components/VersionHistory'
 import { useProjectSocket } from './hooks/useProjectSocket'
+import { useI18n } from './lib/i18n'
 import { ApiError, api, claimPrivateLink, forgetProject, rememberedProject, rememberProject, storedProjects } from './lib/api'
 
 type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders' | 'projects'
@@ -70,6 +71,8 @@ export default function App() {
   const logoInput = useRef<HTMLInputElement>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const socket = useProjectSocket(projectId)
+  const { t, lang, toggleLang } = useI18n()
+  const [unreadOrders, setUnreadOrders] = useState(0)
 
   useEffect(() => {
     projectInitialization.current ??= openProject()
@@ -82,7 +85,56 @@ export default function App() {
     return () => window.clearTimeout(t)
   }, [toast])
 
-  const notify = useCallback((msg: string) => setToast(msg), [])
+  const notify = useCallback((msg: string) => setToast(t(msg)), [t])
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const claimed = claimPrivateLink()
+      if (claimed) {
+        setPanel('none')
+        setProjectId(claimed)
+      }
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  useEffect(() => {
+    if (!projectId) return
+    let active = true
+    api.orders(projectId).then((orders) => {
+      if (!active) return
+      const seenKey = `sketch2site.seen-orders.${projectId}`
+      const newest = orders[0]?.id ?? 0
+      if (panel === 'orders') {
+        try {
+          localStorage.setItem(seenKey, String(newest))
+        } catch {
+        }
+        setUnreadOrders(0)
+        return
+      }
+      let seen = 0
+      try {
+        seen = Number(localStorage.getItem(seenKey) ?? 0)
+      } catch {
+      }
+      setUnreadOrders(orders.filter((order) => order.id > seen).length)
+    }).catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [projectId, socket.ordersTick, panel])
+
+  const announcedOrders = useRef(0)
+  useEffect(() => {
+    if (socket.ordersTick > announcedOrders.current) notify('New order received.')
+    announcedOrders.current = socket.ordersTick
+  }, [socket.ordersTick, notify])
+
+  useEffect(() => {
+    document.title = unreadOrders > 0 ? `(${unreadOrders}) Sketch2Site` : 'Sketch2Site'
+  }, [unreadOrders])
 
   useEffect(() => {
     const onToast = (event: Event) => notify((event as CustomEvent<string>).detail)
@@ -118,7 +170,7 @@ export default function App() {
     if (!projectId) return
     try {
       const v = await api.undo(projectId)
-      notify(`Back to v${v.number}: ${v.label}`)
+      notify(t('Back to v{number}: {label}', { number: v.number, label: v.label }))
     } catch (e) {
       notify((e as Error).message)
     }
@@ -128,7 +180,7 @@ export default function App() {
     if (!projectId) return
     try {
       const v = await api.approve(projectId)
-      notify(`Approved as v${v.number}. Ready to publish.`)
+      notify(t('Approved as v{number}. Ready to publish.', { number: v.number }))
     } catch (e) {
       notify((e as Error).message)
     }
@@ -160,10 +212,10 @@ export default function App() {
     return (
       <div className="flex h-full items-center justify-center p-8 text-center">
         <div>
-          <h1 className="text-xl font-semibold">Cannot reach the backend</h1>
+          <h1 className="text-xl font-semibold">{t('Cannot reach the backend')}</h1>
           <p className="mt-2 text-sm text-stone-500">
-            Start it with <code className="font-mono">uvicorn app.main:app --reload --port 8000</code> in the
-            backend folder, then reload this page.
+            {t('Start it with')} <code className="font-mono">uvicorn app.main:app --reload --port 8000</code>{' '}
+            {t('in the backend folder, then reload this page.')}
           </p>
           <p className="mt-2 font-mono text-xs text-red-600">{bootError}</p>
         </div>
@@ -179,12 +231,13 @@ export default function App() {
             <rect width="32" height="32" rx="7" fill="#18181b" />
             <path d="M8 21c3-8 6 2 9-5s5 1 7-3" stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" />
           </svg>
-          <span className="font-semibold tracking-tight">Sketch2Site</span>
+          <span className="hidden font-semibold tracking-tight sm:inline">Sketch2Site</span>
         </div>
         <StatusBadge conn={socket.conn} aiState={socket.aiState} aiMessage={socket.aiMessage} instantMs={socket.instantMs} />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap [&>*]:shrink-0">
+          <button className="btn" onClick={toggleLang}>{lang === 'ar' ? 'English' : 'العربية'}</button>
           <button className="btn" onClick={() => logoInput.current?.click()} disabled={!projectId}>
-            Add logo
+            {t('Add logo')}
           </button>
           <input
             ref={logoInput}
@@ -198,7 +251,7 @@ export default function App() {
             }}
           />
           <button className="btn" onClick={() => photoInput.current?.click()} disabled={!projectId || !socket.editing}>
-            Add photo
+            {t('Add photo')}
           </button>
           <input
             ref={photoInput}
@@ -211,16 +264,19 @@ export default function App() {
               event.target.value = ''
             }}
           />
-          <button className="btn" onClick={() => setPanel(panel === 'projects' ? 'none' : 'projects')}>Sites</button>
-          <button className="btn" onClick={undo} disabled={!projectId} title="Go back to the previous saved version">Undo change</button>
-          <button className="btn" onClick={() => setPanel(panel === 'history' ? 'none' : 'history')}>History</button>
+          <button className="btn" onClick={() => setPanel(panel === 'projects' ? 'none' : 'projects')}>{t('Sites')}</button>
+          <button className="btn" onClick={undo} disabled={!projectId} title={t('Go back to the previous saved version')}>{t('Undo change')}</button>
+          <button className="btn" onClick={() => setPanel(panel === 'history' ? 'none' : 'history')}>{t('History')}</button>
           <button className="btn" onClick={() => setPanel(panel === 'orders' ? 'none' : 'orders')} disabled={!projectId}>
-            Orders
+            {t('Orders')}
+            {unreadOrders > 0 && (
+              <span className="ms-1.5 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{unreadOrders}</span>
+            )}
           </button>
-          <button className="btn" onClick={() => setPanel(panel === 'themes' ? 'none' : 'themes')}>Styles</button>
-          <button className="btn" onClick={approve} disabled={!projectId}>Approve</button>
+          <button className="btn" onClick={() => setPanel(panel === 'themes' ? 'none' : 'themes')}>{t('Styles')}</button>
+          <button className="btn" onClick={approve} disabled={!projectId}>{t('Approve')}</button>
           <button className="btn btn-primary" onClick={() => setPanel('publish')} disabled={!projectId}>
-            {socket.published ? 'Published' : 'Publish'}
+            {socket.published ? t('Published') : t('Publish')}
           </button>
         </div>
         {panel === 'themes' && projectId && (
@@ -230,17 +286,17 @@ export default function App() {
 
       {!socket.editing && (
         <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-100 px-3 py-2 text-sm text-amber-950">
-          This site is open in another tab, so this one is view only.
-          <button className="btn" onClick={socket.claimEditing}>Edit here instead</button>
+          {t('This site is open in another tab, so this one is view only.')}
+          <button className="btn" onClick={socket.claimEditing}>{t('Edit here instead')}</button>
         </div>
       )}
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
-      <section className="flex min-h-0 flex-col border-r border-line">
+      <main className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1">
+      <section className="flex min-h-0 flex-col border-e border-line">
         <div className="flex h-9 shrink-0 items-center border-b border-line bg-white px-3">
-          <span className="panel-label">Your sketch</span>
+          <span className="panel-label">{t('Your sketch')}</span>
         </div>
-        <div className="relative isolate min-h-0 flex-1">
+        <div dir="ltr" className="relative isolate min-h-0 flex-1">
           {!socket.editing && <div className="absolute inset-0 z-[400] cursor-not-allowed bg-white/40" aria-hidden />}
           {projectId && (
             <Canvas
@@ -256,9 +312,9 @@ export default function App() {
       <section className="relative flex min-h-0 flex-col">
         <div className="flex h-9 shrink-0 items-center justify-between border-b border-line bg-white px-3">
           <span className="panel-label">
-            Your website{' '}
+            {t('Your website')}{' '}
             {socket.aiState === 'thinking' && (
-              <span className="normal-case tracking-normal text-signal">- building...</span>
+              <span className="normal-case tracking-normal text-signal">{t('- building...')}</span>
             )}
           </span>
           <div className="flex overflow-hidden rounded-md border border-line text-xs">
@@ -268,7 +324,7 @@ export default function App() {
                 onClick={() => setViewport(v)}
                 className={'px-2 py-1 capitalize ' + (viewport === v ? 'bg-ink text-white' : 'bg-white')}
               >
-                {v}
+                {t(v === 'desktop' ? 'desktop' : 'mobile')}
               </button>
             ))}
           </div>
@@ -282,7 +338,7 @@ export default function App() {
       </section>
       </main>
 
-      <footer className="h-56 shrink-0 border-t border-line bg-stone-50">
+      <footer className="h-44 shrink-0 lg:h-56 border-t border-line bg-stone-50">
         <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} draftAddition={draftAddition} />
       </footer>
 
@@ -293,7 +349,7 @@ export default function App() {
           siteSuffix={socket.siteSuffix}
           onPublished={(site) => {
             socket.setPublished(site)
-            if (site) notify(`Live at ${site.url}`)
+            if (site) notify(t('Live at {url}', { url: site.url }))
           }}
           onClose={() => setPanel('none')}
         />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
+import { useI18n } from '../lib/i18n'
 import type { SiteOrder } from '../types'
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
 const PAGE_SIZE = 100
 
 export function OrdersDialog({ projectId, tick, onClose }: Props) {
+  const { t } = useI18n()
   const [orders, setOrders] = useState<SiteOrder[]>([])
   const [error, setError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
@@ -52,15 +54,15 @@ export function OrdersDialog({ projectId, tick, onClose }: Props) {
       >
         <header className="flex items-start justify-between border-b border-line p-5">
           <div>
-            <h2 id="orders-title" className="text-lg font-semibold">Orders & inquiries</h2>
-            <p className="mt-1 text-sm text-stone-500">Submissions from your published website.</p>
+            <h2 id="orders-title" className="text-lg font-semibold">{t('Orders & inquiries')}</h2>
+            <p className="mt-1 text-sm text-stone-500">{t('Submissions from your published website.')}</p>
           </div>
-          <button type="button" className="btn" onClick={onClose}>Close</button>
+          <button type="button" className="btn" onClick={onClose}>{t('Close')}</button>
         </header>
         <div className="max-h-[65vh] space-y-3 overflow-y-auto p-5">
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           {!error && orders.length === 0 && (
-            <p className="text-sm text-stone-500">No submissions yet. New requests will appear here.</p>
+            <p className="text-sm text-stone-500">{t('No submissions yet. New requests will appear here.')}</p>
           )}
           {orders.map((order) => (
             <article key={order.id} className="rounded-lg border border-line p-4">
@@ -70,14 +72,14 @@ export function OrdersDialog({ projectId, tick, onClose }: Props) {
               <dl className="grid gap-2 sm:grid-cols-2">
                 {Object.entries(order.payload).map(([label, value]) => (
                   <div key={label} className="min-w-0">
-                    <dt className="text-xs capitalize text-stone-500">{label.replaceAll('-', ' ')}</dt>
+                    <dt dir="auto" className="text-xs capitalize text-stone-500">{label.replaceAll('-', ' ')}</dt>
                     <dd dir="auto" className="break-words text-sm">{value}</dd>
                   </div>
                 ))}
               </dl>
             </article>
           ))}
-          {hasMore && <button type="button" className="btn w-full" onClick={() => void loadMore()}>Show older submissions</button>}
+          {hasMore && <button type="button" className="btn w-full" onClick={() => void loadMore()}>{t('Show older submissions')}</button>}
         </div>
       </section>
     </div>

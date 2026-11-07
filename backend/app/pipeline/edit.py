@@ -14,7 +14,7 @@ from app.llm.prompts import CHAT_SYSTEM, outline, page_summary
 from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML, safe_image_src
 from app.pipeline.safe_css import clean_declarations
-from app.pipeline.widget_policy import widget_code_allowed
+from app.pipeline.widget_policy import widget_code_allowed, widget_refusal
 from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, NodePatch, Overlay,
                          PageStyle, clean_style, is_sensitive_field)
 
@@ -326,7 +326,7 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
     if node_type in {"html", "widget"} and not node.html:
         return None
     if node_type == "widget" and not widget_code_allowed(node.html):
-        log.warning("refused widget code that reaches outside its sandbox")
+        log.warning("refused widget code because of %r", widget_refusal(node.html))
         return None
     if node_type == "widget":
         node.css["height"] = _widget_height(spec.get("height"))
@@ -429,7 +429,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     widgets.add(widget.id)
                     ok = True
             elif kind == "html" and target in widgets and not widget_code_allowed(str(op.get("html"))):
-                log.warning("refused widget code that reaches outside its sandbox")
+                log.warning("refused widget code because of %r", widget_refusal(str(op.get("html"))))
             elif kind == "html" and target in ids and target != "page" and isinstance(op.get("html"), str):
                 patch_for(target).html = op["html"][:MAX_HTML]
                 ok = True

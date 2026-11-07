@@ -37,6 +37,7 @@ REPLY_RE = re.compile(r'"reply"\s*:\s*"(.*?)"\s*,\s*"is_question"\s*:\s*(true|fa
 TRUSTED_IMAGE_PREFIX = "https://i.ytimg.com/"
 IMG_TAG_RE = re.compile(r'<img\b[^>]*?\bsrc\s*=\s*["\']?(https?://[^"\'\s>]+)[^>]*>', re.IGNORECASE)
 CSS_URL_RE = re.compile(r'url\(\s*["\']?(https?://[^"\')\s]+)', re.IGNORECASE)
+UPLOADED_PHOTO_RE = re.compile(r"/api/public/images/[\w-]+/[0-9a-f]{32}\.(?:png|jpg|webp|gif)")
 TEXT_KEYS = ("text", "content", "label", "title", "value")
 IMAGE_SOURCE_KEYS = ("src", "url", "image", "text")
 IMAGE_ADDRESS_RE = re.compile(r"^(https://|http://|/api/public/images/)\S+$", re.IGNORECASE)
@@ -163,6 +164,8 @@ FALLBACKS = {
                 "انقطع الاتصال، بس طبّقت اللي خلص."),
     "failed": ("I could not apply that change to the page, so nothing changed. Please try describing it differently.",
                "ما قدرت أطبّق هاد التعديل، فما تغيّر شي. ممكن توصفه بطريقة تانية؟"),
+    "incomplete": ("The model's reply was cut off, so only part of this was applied. Please ask again.",
+                   "رد النموذج انقطع، فانطبق جزء من طلبك بس. اطلب مرة تانية لو سمحت."),
     "crashed": ("Something went wrong while I was working on that. Anything already on the page is saved. "
                 "Please try again.",
                 "صار خطأ وأنا بشتغل على طلبك. اللي ظهر بالصفحة محفوظ. جرّب مرة تانية."),
@@ -253,7 +256,8 @@ def _node_text(spec: dict) -> str | None:
 def _image_html(address: str, alt: object) -> str:
     label = escape(alt, quote=True) if isinstance(alt, str) else ""
     return (f'<img src="{escape(address, quote=True)}" alt="{label}" '
-            'style="display:block;width:100%;height:auto;border-radius:var(--radius)">')
+            'style="display:block;width:100%;height:auto;max-height:560px;object-fit:cover;'
+            'border-radius:var(--radius)">')
 
 
 def _image_address(spec: dict) -> str | None:
@@ -262,6 +266,20 @@ def _image_address(spec: dict) -> str | None:
         if isinstance(value, str) and IMAGE_ADDRESS_RE.match(value.strip()) and safe_image_src(value.strip()):
             return value.strip()
     return None
+
+
+def uploaded_photos(message: str) -> list[str]:
+    return UPLOADED_PHOTO_RE.findall(message)
+
+
+def place_photo(address: str, user: Overlay, tree: LayoutNode) -> bool:
+    empty = next((n for n in tree.walk() if n.type == "image" and not n.html), None)
+    if empty is not None:
+        ops = [{"op": "text", "target": empty.id, "text": address}]
+    else:
+        after = next((c.id for c in tree.children if c.type == "section"), None)
+        ops = [{"op": "add", "after": after, "position": "bottom", "node": {"type": "image", "src": address}}]
+    return apply_edits(ops, user, tree).applied == 1
 
 
 def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
@@ -290,6 +308,9 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
                       html=html[:MAX_HTML] if isinstance(html, str) and html.strip() else None)
     if node_type == "input":
         props = spec.get("props") if isinstance(spec.get("props"), dict) else {}
+        if not node.text:
+            label = spec.get("placeholder") or props.get("placeholder") or props.get("name") or spec.get("name")
+            node.text = label.strip()[:2000] if isinstance(label, str) and label.strip() else None
         if is_sensitive_field(f"{text or ''} {props.get('name') or ''}"):
             return None
         input_type = props.get("input_type")

@@ -66,3 +66,29 @@ def test_image_address_from_the_user_is_kept():
     op = {"op": "add", "node": {"type": "image", "text": PHOTO}}
     cleaned, removed = edit.strip_invented_images(op, f"Add this photo: {PHOTO}")
     assert removed == 0 and cleaned["node"]["text"] == PHOTO
+
+
+def test_photo_fills_the_first_empty_placeholder():
+    tree = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="done", type="image", html="<img>"), LayoutNode(id="hero-img", type="image")])
+    overlay = Overlay()
+    assert edit.place_photo(PHOTO, overlay, tree)
+    assert PHOTO in overlay.nodes["hero-img"].html
+
+
+def test_photo_is_added_when_there_is_no_placeholder():
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(id="s", type="section")])
+    overlay = Overlay()
+    assert edit.place_photo(PHOTO, overlay, tree)
+    assert PHOTO in overlay.additions[0].node.html and overlay.additions[0].after == "s"
+
+
+def test_photo_addresses_are_found_in_a_message():
+    assert edit.uploaded_photos(f"Add this photo to the page: {PHOTO} Put it on top") == [PHOTO]
+    assert edit.uploaded_photos("https://x.test/a.png") == []
+
+
+def test_input_label_can_come_from_its_placeholder():
+    _, html = build({"op": "add", "node": {"type": "form", "children": [
+        {"type": "input", "placeholder": "Your phone"}, {"type": "button", "text": "Send"}]}})
+    assert "Your phone" in html and "Your answer" not in html

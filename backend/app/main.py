@@ -17,6 +17,16 @@ from app.realtime.session import manager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+PUBLISHED_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; "
+        "font-src https: data:; media-src https:; frame-src 'self'; form-action 'self'; base-uri 'none'; "
+        "object-src 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
 NOT_FOUND_PAGE = ("<!doctype html><meta charset=utf-8><title>Not found</title>"
                   "<body style='font-family:system-ui;display:grid;place-items:center;height:90vh;color:#555'>"
                   "<div><h1>Site not found</h1><p>This site is not published (yet).</p></div>")
@@ -67,7 +77,7 @@ async def published_sites(request: Request, call_next):
         html = read_site(name)
         if html is None:
             return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
-        return HTMLResponse(html, headers={"Content-Security-Policy": "script-src 'none'"})
+        return HTMLResponse(html, headers=PUBLISHED_HEADERS)
     return await call_next(request)
 
 
@@ -76,7 +86,7 @@ def site_by_path(name: str) -> HTMLResponse:
     html = read_site(name)
     if html is None:
         return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
-    return HTMLResponse(html, headers={"Content-Security-Policy": "script-src 'none'"})
+    return HTMLResponse(html, headers=PUBLISHED_HEADERS)
 
 
 app.include_router(projects.router)

@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 
 from app.pipeline.contrast import harmonize, palette_var, surface_var
 from app.pipeline.safe_css import clean_declarations, declarations_to_str, scope_stylesheet
+from app.schemas import is_sensitive_field
 
 MAX_HTML = 30_000
 
@@ -39,6 +40,8 @@ TAG_ATTRS = {
     "details": {"open"},
     "form": {"action"},
 }
+ORDER_ACTION_PREFIX = "/api/public/orders/"
+FIELD_TAGS = {"input", "textarea", "select"}
 SVG_ATTRS = {
     "viewbox", "d", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
     "cx", "cy", "r", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "points", "rx", "ry",
@@ -49,6 +52,13 @@ SVG_TAGS = {"svg", "path", "circle", "rect", "line", "polyline", "polygon", "g",
             "defs", "lineargradient", "radialgradient", "stop"}
 SVG_CASE = {"viewbox": "viewBox", "lineargradient": "linearGradient", "radialgradient": "radialGradient",
             "gradientunits": "gradientUnits"}
+
+
+def _asks_for_secret(attrs: list[tuple[str, str | None]]) -> bool:
+    values = {name.lower(): value or "" for name, value in attrs}
+    if values.get("type", "").strip().lower() == "password":
+        return True
+    return any(is_sensitive_field(values.get(name, "")) for name in ("name", "placeholder", "id", "aria-label"))
 
 
 def _safe_url(value: str, kind: str) -> bool:
@@ -65,12 +75,13 @@ class _Sanitizer(HTMLParser):
         self.out: list[str] = []
         self.styles: list[str] = []
         self.skip_depth = 0
+        self.skip_tag: str | None = None
         self.in_style = False
         self.open: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self.skip_depth:
-            if tag in DROP_WITH_CONTENT:
+            if tag in DROP_WITH_CONTENT or tag == self.skip_tag:
                 self.skip_depth += 1
             return
         if tag in DROP_WITH_CONTENT:
@@ -80,6 +91,11 @@ class _Sanitizer(HTMLParser):
             self.in_style = True
             return
         if tag not in ALLOWED_TAGS:
+            return
+        if tag in FIELD_TAGS and _asks_for_secret(attrs):
+            if tag != "input":
+                self.skip_tag = tag
+                self.skip_depth = 1
             return
         is_svg = tag in SVG_TAGS
         allowed = GLOBAL_ATTRS | TAG_ATTRS.get(tag, set()) | (SVG_ATTRS if is_svg else set())
@@ -91,7 +107,9 @@ class _Sanitizer(HTMLParser):
                 continue
             if not (name in allowed or name.startswith("aria-") or name.startswith("data-")):
                 continue
-            if name in {"href", "action"} and not _safe_url(value, "href"):
+            if name == "action" and not value.strip().startswith(ORDER_ACTION_PREFIX):
+                continue
+            if name == "href" and not _safe_url(value, "href"):
                 value = "#"
             if name == "src" and not _safe_url(value, "src"):
                 continue
@@ -119,8 +137,10 @@ class _Sanitizer(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if self.skip_depth:
-            if tag in DROP_WITH_CONTENT:
+            if tag in DROP_WITH_CONTENT or tag == self.skip_tag:
                 self.skip_depth -= 1
+                if not self.skip_depth:
+                    self.skip_tag = None
             return
         if tag == "style":
             self.in_style = False

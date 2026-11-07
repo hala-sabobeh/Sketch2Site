@@ -8,6 +8,7 @@ import re
 from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline.custom_html import render_custom
 from app.pipeline.safe_css import declarations_to_str, scope_stylesheet
+from app.pipeline.widget_policy import widget_code_allowed
 from app.pipeline.themes import FONTS, get_theme
 from app.schemas import LayoutNode, PageStyle
 
@@ -239,6 +240,8 @@ def _slug(text: str) -> str:
 
 
 def _widget_frame(node: LayoutNode, parent_layout: str, project_id: str | None) -> str:
+    if not widget_code_allowed(node.html or ""):
+        return f'<div{_attrs(node, "placeholder", parent_layout)}>This interactive section was removed for safety.</div>'
     payload = json.dumps({"code": node.html or "", "vars": dict(palette_var.get() or {})})
     encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).rstrip(b"=").decode("ascii")
     title = escape(node.text or "Interactive section", quote=True)

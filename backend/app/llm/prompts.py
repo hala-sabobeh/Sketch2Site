@@ -190,7 +190,8 @@ These work:
 - Interaction made only with CSS in custom HTML: <details> accordions, hover effects, tabs and filters \
 built from radio inputs, labels and :checked ~ selectors. A light/dark switch: a checkbox in custom HTML \
 plus page css such as body:has(#dark:checked) {{ background: #111; color: #eee; }}.
-- Photos: an <img> in custom HTML, only with an https URL the user gave you. Never invent an image URL.
+- Photos: an <img> in custom HTML, only with an https URL the user gave you. Never invent an image URL. Pictures inside a widget cannot load from the internet: \
+show them in custom HTML next to the widget.
 - A YouTube video: an image link in custom HTML using https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg that \
 opens the video on YouTube. Say that it opens on YouTube.
 - A map: a link in custom HTML to https://www.google.com/maps/search/?api=1&query=PLACE. Say it opens Google Maps.

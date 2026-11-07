@@ -18,6 +18,7 @@ from app.db.models import SiteOrder
 router = APIRouter(tags=["orders"])
 
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
+CONFIRMATION_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
 
 
 def _color(query, name: str, fallback: str) -> str:
@@ -99,4 +100,5 @@ async def receive_site_order(project_id: str, request: Request) -> HTMLResponse:
         raise HTTPException(422, "please complete the form before submitting")
     order_id = await asyncio.to_thread(session.add_order, payload)
     await session.broadcast({"type": "orders.changed"})
-    return HTMLResponse(_confirmation(order_id, payload, request.query_params), status_code=201)
+    return HTMLResponse(_confirmation(order_id, payload, request.query_params), status_code=201,
+                        headers={"Content-Security-Policy": CONFIRMATION_POLICY, "X-Content-Type-Options": "nosniff"})

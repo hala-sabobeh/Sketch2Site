@@ -22,6 +22,7 @@ router = APIRouter()
 MAX_PNG_B64 = 4_000_000
 MAX_LOGO_BYTES = 256_000
 AUTH_TIMEOUT_S = 10.0
+EDITOR_ONLY = {"shapes.snapshot", "shapes.diff", "canvas.idle", "chat.message", "brand.logo"}
 
 
 def _logo_data_url(raw: object) -> str:
@@ -58,10 +59,18 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
         await ws.close(code=4404)
         return
     await ws.accept()
-    if not await _authenticated(ws, project_id):
+    claim = await _authenticated(ws, project_id)
+    if claim is None:
         await ws.close(code=4401)
         return
     session.sockets.add(ws)
+    if claim or session.editor is None:
+        previous, session.editor = session.editor, ws
+        if previous is not None:
+            try:
+                await previous.send_json({"type": "editor.status", "active": False})
+            except Exception:  # noqa: BLE001
+                session.sockets.discard(previous)
     try:
         history = await asyncio.to_thread(session.history)
         published = await asyncio.to_thread(session.published)
@@ -74,6 +83,7 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
             "history": history,
             "ai_available": settings.ai_available,
             "published": published,
+            "editing": session.editor is ws,
             "site_suffix": site_suffix(),
         })
         while True:
@@ -85,20 +95,26 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
         log.exception("websocket error: %s", exc)
     finally:
         session.sockets.discard(ws)
+        await session.release_editor(ws)
 
 
-async def _authenticated(ws: WebSocket, project_id: str) -> bool:
+async def _authenticated(ws: WebSocket, project_id: str) -> bool | None:
     try:
         first = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
     except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
-        return False
+        return None
     if not isinstance(first, dict) or first.get("type") != "auth":
-        return False
-    return await asyncio.to_thread(owns_project, project_id, first.get("token"))
+        return None
+    if not await asyncio.to_thread(owns_project, project_id, first.get("token")):
+        return None
+    return first.get("claim", True) is not False
 
 
 async def _handle(session, ws: WebSocket, msg: dict) -> None:
     kind = msg.get("type")
+    if kind in EDITOR_ONLY and session.editor is not ws:
+        await ws.send_json({"type": "editor.status", "active": False})
+        return
     try:
         if kind in {"shapes.snapshot", "shapes.diff"}:
             seq = int(msg.get("seq", 0))
@@ -141,6 +157,9 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
             await session.broadcast(session.preview_payload("preview.update"))
             await session.broadcast({"type": "versions.changed"})
             await session.broadcast({"type": "brand.logo.saved"})
+
+        elif kind == "editor.claim":
+            await session.set_editor(ws)
 
         elif kind == "ping":
             await ws.send_json({"type": "pong"})

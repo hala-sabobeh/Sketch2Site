@@ -13,9 +13,10 @@ interface Props {
   aiState: AiState
   aiAvailable: boolean
   onSend: (text: string) => boolean
+  readOnly?: boolean
 }
 
-export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
+export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false }: Props) {
   const [text, setText] = useState('')
   const [sendError, setSendError] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -42,7 +43,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
 
   const submit = (value: string) => {
     const t = value.trim()
-    if (!t || thinking) return
+    if (!t || thinking || readOnly) return
     if (onSend(t)) {
       setText('')
       setSendError(null)
@@ -141,7 +142,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
           }
           className="max-h-[180px] flex-1 resize-none rounded-md border border-line px-3 py-2 text-sm leading-relaxed outline-none focus:border-ink"
         />
-        <button type="submit" className="btn btn-primary" disabled={!text.trim() || thinking}>
+        <button type="submit" className="btn btn-primary" disabled={!text.trim() || thinking || readOnly}>
           Send
         </button>
       </form>

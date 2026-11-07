@@ -3,6 +3,8 @@ import json
 import pytest
 from tests.helpers import OwnerClient as TestClient
 
+from fastapi.testclient import TestClient as FastAPITestClient
+
 from app.config import settings
 from app.llm.client import LLMResult
 from app.main import app
@@ -176,6 +178,39 @@ def test_a_second_chat_message_waits_for_the_first(monkeypatch):
             ws.send_json({"type": "chat.message", "text": "first"})
             ws.send_json({"type": "chat.message", "text": "second"})
             assert recv_until(ws, "error")["code"] == "busy"
+
+
+def test_only_the_latest_tab_can_edit_and_it_can_be_taken_back():
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as first:
+            assert first.receive_json()["editing"] is True
+            with client.websocket_connect(f"/ws/projects/{pid}") as second:
+                assert second.receive_json()["editing"] is True
+                assert first.receive_json() == {"type": "editor.status", "active": False}
+
+                first.send_json({"type": "shapes.snapshot", "seq": 5, "shapes": []})
+                assert first.receive_json() == {"type": "editor.status", "active": False}
+
+                second.send_json({"type": "shapes.snapshot", "seq": 6, "shapes": SHAPES})
+                assert "Order" in recv_until(second, "preview.instant")["html"]
+                assert "Order" in recv_until(first, "preview.instant")["html"]
+
+                first.send_json({"type": "editor.claim"})
+                assert recv_until(first, "editor.status")["active"] is True
+                assert recv_until(second, "editor.status")["active"] is False
+            assert len(client.owner_tokens) == 1
+
+
+def test_a_reconnecting_tab_does_not_take_over():
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        token = client.owner_tokens[pid]
+        with client.websocket_connect(f"/ws/projects/{pid}") as active:
+            assert active.receive_json()["editing"] is True
+            with FastAPITestClient(app) as other, other.websocket_connect(f"/ws/projects/{pid}") as ws:
+                ws.send_json({"type": "auth", "token": token, "claim": False})
+                assert ws.receive_json()["editing"] is False
 
 
 def test_unknown_project_ws_closes():

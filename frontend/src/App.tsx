@@ -201,12 +201,20 @@ export default function App() {
         )}
       </header>
 
+      {!socket.editing && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-100 px-3 py-2 text-sm text-amber-950">
+          This site is open in another tab, so this one is view only.
+          <button className="btn" onClick={socket.claimEditing}>Edit here instead</button>
+        </div>
+      )}
+
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
       <section className="flex min-h-0 flex-col border-r border-line">
         <div className="flex h-9 shrink-0 items-center border-b border-line bg-white px-3">
           <span className="panel-label">Your sketch</span>
         </div>
         <div className="relative isolate min-h-0 flex-1">
+          {!socket.editing && <div className="absolute inset-0 z-[400] cursor-not-allowed bg-white/40" aria-hidden />}
           {projectId && (
             <Canvas
               key={projectId}
@@ -248,7 +256,7 @@ export default function App() {
       </main>
 
       <footer className="h-56 shrink-0 border-t border-line bg-stone-50">
-        <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} />
+        <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} />
       </footer>
 
       {panel === 'publish' && projectId && (

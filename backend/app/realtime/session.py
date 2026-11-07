@@ -26,6 +26,7 @@ class ProjectSession:
         self.name = project.name
         self.lock = asyncio.Lock()
         self.sockets: set[WebSocket] = set()
+        self.editor: WebSocket | None = None
         self.theme_id = project.theme_id if project.theme_id in THEMES else "clean"
         self.current_version_id = project.current_version_id
 
@@ -80,6 +81,25 @@ class ProjectSession:
         for ws in dead:
             self.sockets.discard(ws)
 
+
+    async def set_editor(self, ws: WebSocket | None) -> None:
+        previous, self.editor = self.editor, ws
+        if previous is ws:
+            return
+        for socket, active in ((previous, False), (ws, True)):
+            if socket is None or socket not in self.sockets:
+                continue
+            try:
+                await socket.send_json({"type": "editor.status", "active": active})
+                if active:
+                    await socket.send_json({"type": "canvas.load", "doc": self.doc})
+            except Exception:  # noqa: BLE001
+                self.sockets.discard(socket)
+
+    async def release_editor(self, ws: WebSocket) -> None:
+        if self.editor is ws:
+            self.editor = None
+            await self.set_editor(next(iter(self.sockets), None))
 
     async def close_sockets(self, code: int) -> None:
         for ws in list(self.sockets):

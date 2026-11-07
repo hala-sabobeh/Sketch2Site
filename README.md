@@ -16,11 +16,13 @@ The language models never write the final page directly. They produce validated 
 - **Chat-driven building:** create a full page from a one-line or detailed brief, then change it through conversation.
 - **Actionable follow-ups:** the assistant offers clickable next edits and asks a focused question when it needs a decision.
 - **Branding and navigation:** upload a logo, and generated navbar links jump to their matching sections.
-- **Working order forms:** generated order/contact forms save submissions to the builder's Orders inbox. This does not process payments.
-- **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no network or storage access. Checkout is trial only, with no real payment.
+- **Working order forms:** forms on published sites save submissions to the builder's Orders inbox, with a notice and an unread count for new ones. This does not process payments.
+- **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no storage access. Their requests to other sites are blocked, and code that tries to reach outside is refused. Checkout is trial only, with no real payment.
+- **Photos:** upload a picture and ask the assistant to place it, or send an https link.
+- **Saved sites:** keep several sites in one browser, rename or delete them, and open one on another device with a private link.
 - **Structured edits:** text, style, layout, section, and theme changes are applied as validated operations.
 - **Custom sections:** when the building blocks are not enough, the AI can write HTML and CSS for a single section, which is sanitized and scoped.
-- **English and Arabic:** requests and generated content work in both languages.
+- **English and Arabic:** the interface, requests and generated content work in both languages, and Arabic pages are rendered right to left.
 - **Themes:** the same page is rendered in Clean, Warm, and Bold, with side-by-side previews and automatic correction of unreadable text.
 - **Version control:** every applied change creates a version, with undo, named saves, and restore.
 - **Approve and publish:** publish an approved version at `http://<name>.localhost:8000`, or take it offline again.
@@ -70,6 +72,15 @@ final page = base layout tree + AI overlay + user overlay -> theme -> HTML
 
 Overlays are patches keyed by node ID, and user changes are applied last so they take priority. Because the page is rebuilt from this data each time, any version can be restored exactly and the same content can be rendered in any theme.
 
+## Security model
+
+There are no user accounts yet. Each site has a secret owner token, stored in the browser that created it. Every project route needs it in the `X-Owner-Token` header, and the WebSocket needs it in its first message. The project id appears in published pages and is not a secret.
+
+- **Another device:** the Sites panel copies a private link. Anyone with that link can edit the site, so treat it like a password.
+- **Older projects:** projects without a saved token do not open automatically. Run `python -m app.owner_link` in `backend` to list projects, and `python -m app.owner_link <id>` to print a private link.
+- **Limits:** orders, chat, new sites, uploads and daily model calls are rate limited in memory, per process. Behind a reverse proxy, run Uvicorn with `--proxy-headers` and a trusted `--forwarded-allow-ips` so limits apply to visitors rather than to the proxy.
+- **Known gap:** a widget's scripts run in a browser sandbox, and no browser policy can stop a page from navigating itself. A determined site owner could hide such code from the check and send a visitor to another address with what they typed in that widget. Run widgets only for sites you trust until accounts and moderation exist.
+
 ## Frontend
 
 | Area | Technology |
@@ -79,7 +90,8 @@ Overlays are patches keyed by node ID, and user changes are applied last so they
 | Styling | Tailwind CSS |
 | Realtime | Native WebSocket client with a custom React hook |
 | Drawing | tldraw |
-| Preview | Sandboxed `iframe` patched in place, without script permission |
+| Preview | Sandboxed `iframe` patched in place, with its own scripts blocked by Content Security Policy |
+| Tests | Vitest |
 
 The interface has a drawing canvas beside a live preview, with a chat panel below them. It also has a desktop and mobile preview toggle, a theme picker, a version history panel, and a publish dialog. In development, Vite proxies `/api` and `/ws` to the backend.
 
@@ -89,7 +101,7 @@ The interface has a drawing canvas beside a live preview, with a chat panel belo
 |---|---|
 | API | FastAPI, Uvicorn |
 | Validation | Pydantic 2, pydantic-settings |
-| Persistence | SQLAlchemy 2, SQLite |
+| Persistence | SQLAlchemy 2, Alembic, SQLite |
 | LLM HTTP client | httpx, with Server-Sent Events streaming |
 | Tests | pytest |
 
@@ -110,7 +122,7 @@ The interface has a drawing canvas beside a live preview, with a chat panel belo
 
 **Low latency.** Reasoning is turned off for models that allow it, and streamed requests do not use provider JSON mode, because both delay output until the whole reply is ready. The first edit usually arrives within seconds. If a model requires reasoning, the request is retried with it on.
 
-**Reliability for free models.** The client tries the listed models in order when one fails before producing output, and combines this with retries with exponential backoff, removal of models that are no longer available, and a non-streaming fallback. If a reply is not valid JSON, the model is asked once to correct it. Valid non-streaming results are cached by input hash, and recent calls are logged with model, latency, and outcome at `GET /api/llm/calls`.
+**Reliability for free models.** The client tries the listed models in order when one fails before producing output, and combines this with retries with exponential backoff, removal of models that are no longer available, and a non-streaming fallback. If a reply is not valid JSON, the model is asked once to correct it. Valid non-streaming results are cached by input hash, and recent calls are logged with model, latency, and outcome at `GET /api/llm/calls` when `DEBUG_ENDPOINTS` is on.
 
 **Conversation context.** Each request includes the page outline, current theme, and recent chat history, so follow-ups such as "make that section darker" refer to the current page.
 
@@ -121,7 +133,9 @@ The interface has a drawing canvas beside a live preview, with a chat panel belo
 - Custom CSS is filtered and scoped to its own section.
 - Colors are checked against the active theme and the background behind them at render time, and text with too little contrast is corrected.
 - Fixed grids and flex rows in AI-written CSS are converted to fluid layouts so they fit on phones.
-- The preview `iframe` cannot run scripts, and published pages are served with `script-src 'none'`.
+- The preview `iframe` blocks its own scripts through Content Security Policy, and published pages are served with a strict policy that allows no scripts, no outside requests except images, fonts and media, and form submissions only to this server.
+- Widgets run in a separate sandbox and can load images only from this server. Requests such as `fetch` are blocked by the browser, and code that uses them or leaves the page is refused before it is saved.
+- Password and card fields are removed from custom sections and widgets, and such values are dropped when a form is received.
 
 **Sketch recognition.** Canvas shapes are sent over the WebSocket as you draw. A rule-based layer classifies them and arranges them into rows and columns with a recursive XY-cut, so the preview updates in about a millisecond without any model call. When you stop drawing for a moment, a vision model reviews an image of the sketch and refines the result. Only changed sections are sent, and results that arrive after you draw again are discarded.
 
@@ -178,7 +192,25 @@ The canvas uses [tldraw](https://tldraw.dev), whose default license covers local
 ```powershell
 cd backend
 python -m pytest
+
+cd ..\frontend
+npm test
 ```
+
+GitHub Actions runs these, the production build and the Docker build on every push.
+
+### Run with Docker
+
+```powershell
+$env:OPENROUTER_API_KEY = "your-key-here"
+docker compose up --build
+```
+
+Open http://localhost:8000. A single container serves the builder, the API and published sites, and keeps its data in a volume. For a public address, set `PUBLIC_HOST`, `PUBLIC_PORT` and `PUBLIC_SCHEME`, point a wildcard DNS record at the server, and put a reverse proxy with TLS in front of it.
+
+### Updating an existing install
+
+Run `pip install -r requirements.txt` again. The database is migrated automatically when the server starts, and existing data is kept.
 
 ## Configuration
 
@@ -191,6 +223,16 @@ python -m pytest
 | `PUBLIC_PORT` | `8000` | Port used in published-site URLs |
 | `DISABLE_REASONING` | `true` | Turns model reasoning off for faster replies |
 | `DATABASE_URL` | local SQLite file | Database connection string |
+| `PUBLIC_HOST` | `localhost` | Domain that published sites live under |
+| `PUBLIC_SCHEME` | `http` | Scheme used in published-site URLs |
+| `FRONTEND_ORIGINS` | local Vite addresses | Other pages allowed to open the WebSocket |
+| `DEBUG_ENDPOINTS` | `false` | Turns on `/docs` and `/api/llm/calls` |
+| `LLM_CALLS_PER_DAY` | `2000` | Most model calls per day, per server process |
+| `ORDERS_PER_MINUTE`, `ORDERS_PER_DAY` | `10`, `2000` | Order limits per visitor and per site |
+| `CHATS_PER_MINUTE` | `20` | Chat messages per minute, per site |
+| `PROJECTS_PER_HOUR` | `30` | New sites per hour, per address |
+| `MAX_SHAPES` | `1000` | Most shapes in one drawing |
+| `MAX_VERSIONS_PER_PROJECT` | `50` | Versions kept per site, along with the current, approved and published ones |
 
 Model lists are in `backend/app/config.py`. For chat, the app tries `nvidia/nemotron-3.5-super-vl:free`, then `nvidia/nemotron-3-ultra-550b-a55b:free`, and then `deepseek/deepseek-v4-flash`. The last one is a low-cost paid model, used only when the free models fail or their daily limit is reached; a site build cost about $0.001 in testing. To stay free only, remove it from the list. In testing, a full site took about 6 to 12 seconds with the first model, compared with about 50 seconds or more with reasoning on. Model availability, speed, and quality can change over time.
 
@@ -202,14 +244,19 @@ To run locally with Ollama, pull the models listed in `OLLAMA_MODELS` and set `P
 
 | Direction | Messages |
 |---|---|
-| Client to server | `chat.message`, `shapes.snapshot`, `shapes.diff`, `canvas.idle`, `ping` |
-| Server to client | `session.state`, `preview.instant`, `preview.ai`, `preview.update`, `ai.status`, `chat.reply`, `canvas.load`, `versions.changed`, `error` |
+| Client to server | `auth` (always first), `chat.message`, `shapes.snapshot`, `shapes.diff`, `canvas.idle`, `brand.logo`, `editor.claim`, `ping` |
+| Server to client | `session.state`, `editor.status`, `preview.instant`, `preview.ai`, `preview.update`, `ai.status`, `chat.reply`, `canvas.load`, `versions.changed`, `orders.changed`, `error` |
+
+One tab edits a site at a time. Other tabs are view only until they send `editor.claim`.
 
 **REST:**
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /api/projects`, `GET /api/projects/{id}` | Create and fetch projects |
+| `POST /api/projects`, `GET`, `PATCH`, `DELETE /api/projects/{id}` | Create, fetch, rename and delete projects |
+| `POST /api/projects/summaries` | Describe the projects whose tokens are supplied |
+| `POST /api/projects/{id}/images` | Upload a photo |
+| `GET /api/projects/{id}/orders` | Read orders, newest first, with `?before=` for older pages |
 | `GET`, `POST /api/projects/{id}/versions` | List and save versions |
 | `POST /api/projects/{id}/versions/{vid}/restore` | Restore a version |
 | `POST /api/projects/{id}/undo` | Go back one version |
@@ -218,7 +265,7 @@ To run locally with Ollama, pull the models listed in `OLLAMA_MODELS` and set `P
 | `POST`, `DELETE /api/projects/{id}/publish` | Publish and unpublish |
 | `GET /api/health` | Health check |
 
-Interactive documentation is available at http://localhost:8000/docs while the backend is running.
+All `/api/projects/{id}` routes need the owner token. Public routes are under `/api/public`. With `DEBUG_ENDPOINTS=true`, interactive documentation is available at http://localhost:8000/docs.
 
 ## Project structure
 
@@ -228,23 +275,27 @@ backend/
     api/        REST routes
     db/         Database engine and models
     llm/        Provider client, prompts, cache
+    limits.py   Rate limits
     pipeline/   Layout, edits, composition, rendering, themes, contrast, sanitizers
     publish/    Local site publishing
     realtime/   WebSocket handling, sessions, AI scheduling
     config.py   Settings and model lists
     main.py     Application entry point
     schemas.py  Shared data models
+  migrations/   Database migrations
   tests/
 frontend/
   src/
     components/ Canvas, chat, preview, themes, history, publish dialog
     hooks/      WebSocket hook
-    lib/        REST client
+    lib/        REST client, saved sites, page patching, translations
 demo/           Demo video and preview
 ```
 
 ## Limitations and roadmap
 
-- Publishing is local only and serves sites from the backend. Public hosting is planned.
-- Generated image areas are placeholders; there is no image generation or upload yet.
+- Publishing serves sites from this backend. Hosting them publicly needs a server, a domain and TLS, as described above.
+- There are no user accounts yet, so access depends on the owner token and private links.
+- New orders appear inside the app. There are no email or SMS notifications.
+- Generated image areas stay placeholders until a photo is uploaded or linked; there is no image generation.
 - Hosting the app publicly requires a tldraw production license.

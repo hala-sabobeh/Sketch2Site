@@ -138,6 +138,46 @@ def test_ai_disabled_still_live():
             assert recv_until(ws, "error")["code"] == "unknown_type"
 
 
+class CrashingLLM:
+    async def stream(self, task, messages, info, **kw):
+        raise RuntimeError("unexpected failure")
+        yield ""
+
+
+def test_unexpected_chat_failure_reports_an_error_instead_of_hanging(monkeypatch):
+    import app.realtime.ai_scheduler as sched
+    monkeypatch.setattr(sched, "llm", CrashingLLM())
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "chat.message", "text": "add a menu"})
+            assert recv_until(ws, "chat.reply")["error"] is True
+            assert recv_until(ws, "ai.status")["state"] == "error"
+
+
+class SlowLLM(FakeLLM):
+    async def stream(self, task, messages, info, **kw):
+        import asyncio
+        await asyncio.sleep(0.2)
+        async for delta in super().stream(task, messages, info, **kw):
+            yield delta
+
+
+def test_a_second_chat_message_waits_for_the_first(monkeypatch):
+    import app.realtime.ai_scheduler as sched
+    monkeypatch.setattr(sched, "llm", SlowLLM())
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "chat.message", "text": "first"})
+            ws.send_json({"type": "chat.message", "text": "second"})
+            assert recv_until(ws, "error")["code"] == "busy"
+
+
 def test_unknown_project_ws_closes():
     with TestClient(app) as client:
         with pytest.raises(Exception):

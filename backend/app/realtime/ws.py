@@ -9,6 +9,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.config import settings
+from app.pipeline import edit
 from app.publish.local import site_suffix
 from app.realtime.ai_scheduler import schedule_ai, start_chat
 from app.realtime.session import manager
@@ -108,7 +109,9 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
 
         elif kind == "chat.message":
             text = str(msg.get("text", "")).strip()[:2000]
-            if text:
+            if text and session.chat_tasks:
+                await ws.send_json({"type": "error", "code": "busy", "message": edit.fallback_text("busy", text)})
+            elif text:
                 start_chat(session, text)
 
         elif kind == "brand.logo":

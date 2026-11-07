@@ -151,6 +151,11 @@ FALLBACKS = {
                 "انقطع الاتصال، بس طبّقت اللي خلص."),
     "failed": ("I could not apply that change to the page, so nothing changed. Please try describing it differently.",
                "ما قدرت أطبّق هاد التعديل، فما تغيّر شي. ممكن توصفه بطريقة تانية؟"),
+    "crashed": ("Something went wrong while I was working on that. Anything already on the page is saved. "
+                "Please try again.",
+                "صار خطأ وأنا بشتغل على طلبك. اللي ظهر بالصفحة محفوظ. جرّب مرة تانية."),
+    "busy": ("I'm still working on your last request. Send this again when it finishes.",
+             "لسا بشتغل على طلبك السابق. ابعت هاد الطلب لما يخلص."),
     "partial": ("Note: {count} of these changes could not be applied.",
                 "ملاحظة: في {count} من هاي التعديلات ما انطبقت."),
 }

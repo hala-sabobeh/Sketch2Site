@@ -49,6 +49,11 @@ async def _run_enrich(session: ProjectSession, seq: int, focus: set[str]) -> Non
         log.warning("AI pass failed: %s", exc)
         await session.broadcast({"type": "ai.status", "state": "error", "seq": seq, "message": _friendly(exc)})
         return
+    except Exception:  # noqa: BLE001
+        log.exception("AI pass crashed")
+        await session.broadcast({"type": "ai.status", "state": "error", "seq": seq,
+                                 "message": "The drawing could not be polished this time."})
+        return
 
     async with session.lock:
         if session.seq != seq:
@@ -72,9 +77,25 @@ async def _run_enrich(session: ProjectSession, seq: int, focus: set[str]) -> Non
 
 
 def start_chat(session: ProjectSession, text: str) -> None:
-    task = asyncio.create_task(_run_chat(session, text))
+    task = asyncio.create_task(_guarded_chat(session, text))
     session.chat_tasks.add(task)
     task.add_done_callback(session.chat_tasks.discard)
+
+
+async def _guarded_chat(session: ProjectSession, text: str) -> None:
+    try:
+        await asyncio.wait_for(_run_chat(session, text), settings.chat_timeout_s)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001
+        log.exception("chat turn failed")
+        session.dirty = True
+        await asyncio.to_thread(session.persist)
+        reply = edit.fallback_text("crashed", text)
+        await asyncio.to_thread(session.add_message, "assistant", reply)
+        await session.broadcast({"type": "chat.reply", "text": reply, "is_question": False, "applied": 0,
+                                 "error": True})
+        await session.broadcast({"type": "ai.status", "state": "error", "seq": session.seq, "message": reply})
 
 
 async def _run_chat(session: ProjectSession, text: str) -> None:

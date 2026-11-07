@@ -65,8 +65,10 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>('none')
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop')
   const [toast, setToast] = useState<string | null>(null)
+  const [draftAddition, setDraftAddition] = useState<{ text: string; id: number } | null>(null)
   const projectInitialization = useRef<Promise<string> | null>(null)
   const logoInput = useRef<HTMLInputElement>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
   const socket = useProjectSocket(projectId)
 
   useEffect(() => {
@@ -143,6 +145,17 @@ export default function App() {
     }
   }
 
+  const uploadPhoto = async (file: File) => {
+    if (!projectId) return
+    try {
+      const { url } = await api.uploadImage(projectId, file)
+      setDraftAddition({ text: `Add this photo to the page: ${url}`, id: Date.now() })
+      notify('Photo uploaded. Say where it should go, then send.')
+    } catch (e) {
+      notify((e as Error).message)
+    }
+  }
+
   if (bootError) {
     return (
       <div className="flex h-full items-center justify-center p-8 text-center">
@@ -181,6 +194,20 @@ export default function App() {
             onChange={(event) => {
               const file = event.target.files?.[0]
               if (file) void uploadLogo(file)
+              event.target.value = ''
+            }}
+          />
+          <button className="btn" onClick={() => photoInput.current?.click()} disabled={!projectId || !socket.editing}>
+            Add photo
+          </button>
+          <input
+            ref={photoInput}
+            className="hidden"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void uploadPhoto(file)
               event.target.value = ''
             }}
           />
@@ -256,7 +283,7 @@ export default function App() {
       </main>
 
       <footer className="h-56 shrink-0 border-t border-line bg-stone-50">
-        <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} />
+        <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} draftAddition={draftAddition} />
       </footer>
 
       {panel === 'publish' && projectId && (

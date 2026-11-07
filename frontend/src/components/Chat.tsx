@@ -14,9 +14,10 @@ interface Props {
   aiAvailable: boolean
   onSend: (text: string) => boolean
   readOnly?: boolean
+  draftAddition?: { text: string; id: number } | null
 }
 
-export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false }: Props) {
+export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false, draftAddition = null }: Props) {
   const [text, setText] = useState('')
   const [sendError, setSendError] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -30,6 +31,12 @@ export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false 
     const timer = window.setInterval(() => setWaited((s) => s + 1), 1000)
     return () => window.clearInterval(timer)
   }, [thinking])
+
+  useEffect(() => {
+    if (!draftAddition) return
+    setText((current) => (current.trim() ? `${current.trim()} ${draftAddition.text}` : draftAddition.text))
+    inputRef.current?.focus()
+  }, [draftAddition])
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })

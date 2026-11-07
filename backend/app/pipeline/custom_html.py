@@ -65,7 +65,7 @@ def _safe_url(value: str, kind: str) -> bool:
     v = value.strip().lower()
     if kind == "href":
         return v.startswith(("https://", "http://", "mailto:", "tel:", "#")) or v == ""
-    return v.startswith("https://") or v.startswith(("data:image/png", "data:image/jpeg",
+    return v.startswith(("https://", "/api/public/images/")) or v.startswith(("data:image/png", "data:image/jpeg",
                                                      "data:image/gif", "data:image/webp"))
 
 

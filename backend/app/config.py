@@ -29,6 +29,10 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'data' / 'sketch2site.db').as_posix()}"
     sites_dir: Path = BACKEND_DIR / "data" / "sites"
+    uploads_dir: Path = BACKEND_DIR / "data" / "uploads"
+    max_image_bytes: int = 5_000_000
+    max_images_per_project: int = 100
+    images_per_hour: int = 60
 
     public_host: str = "localhost"
     public_port: int = 8000

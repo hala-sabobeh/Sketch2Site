@@ -122,6 +122,18 @@ export const api = {
   getProject: (id: string) => owned<{ id: string; name: string }>(id, ''),
   renameProject: (id: string, name: string) => owned<{ id: string; name: string }>(id, '', 'PATCH', { name }),
   deleteProject: (id: string) => owned<{ ok: boolean }>(id, '', 'DELETE'),
+  uploadImage: async (id: string, file: Blob) => {
+    const res = await fetch(`/api/projects/${id}/images`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Owner-Token': ownerToken(id) },
+      body: file,
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new ApiError(typeof body?.detail === 'string' ? body.detail : `${res.status} ${res.statusText}`, res.status)
+    }
+    return (await res.json()) as { url: string }
+  },
   versions: (id: string) => owned<VersionInfo[]>(id, '/versions'),
   saveVersion: (id: string, label: string) => owned<VersionInfo>(id, '/versions', 'POST', { label }),
   restore: (id: string, versionId: number) => owned<VersionInfo>(id, `/versions/${versionId}/restore`, 'POST'),

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import orders, projects, versions, widgets
+from app.api import images, orders, projects, versions, widgets
 from app.config import settings
 from app.db.database import init_db
 from app.llm.client import llm
@@ -93,6 +93,7 @@ def site_by_path(name: str) -> HTMLResponse:
 app.include_router(projects.router)
 app.include_router(versions.router)
 app.include_router(orders.router)
+app.include_router(images.router)
 app.include_router(widgets.router)
 app.include_router(ws.router)
 

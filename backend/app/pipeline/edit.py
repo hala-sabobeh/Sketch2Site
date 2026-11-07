@@ -145,9 +145,9 @@ def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:
 
 FALLBACKS = {
     "done": ("Done. The page is updated.", "تم، وتحدّثت الصفحة."),
-    "needs_photo": ("I can't use a photo without its link, so I left the image placeholder as it is. "
-                    "Send me an https link to the photo and I'll add it.",
-                    "ما بقدر أحط صورة بدون رابطها، فخليت مكان الصورة زي ما هو. ابعتلي رابط https للصورة وبضيفها."),
+    "needs_photo": ("I don't have that photo yet, so I left the image placeholder as it is. "
+                    "Use Add photo at the top of the app, or send me an https link, and I'll add it.",
+                    "لسا ما عندي هاي الصورة، فخليت مكان الصورة زي ما هو. استخدم زر إضافة صورة فوق، أو ابعتلي رابط https، وبضيفها."),
     "dropped": ("The connection dropped, but I applied what was finished.",
                 "انقطع الاتصال، بس طبّقت اللي خلص."),
     "failed": ("I could not apply that change to the page, so nothing changed. Please try describing it differently.",

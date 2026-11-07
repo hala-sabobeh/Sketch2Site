@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete
 
 from app.api.auth import owns_project, require_owner
+from app.api.images import delete_project_images
 from app.config import settings
 from app.db.database import db_session
 from app.db.models import ChatMessage, Project, ProjectOrderKey, PublishedSite, SiteOrder, Version
@@ -102,6 +103,7 @@ def rename_project(project_id: str, body: RenameProject) -> dict:
 async def delete_project(project_id: str) -> dict:
     session = get_session(project_id)
     local.unpublish(project_id)
+    delete_project_images(project_id)
     await session.close_sockets(4404)
     manager.drop(project_id)
     with db_session() as db:

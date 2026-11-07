@@ -102,8 +102,10 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
         log.exception("websocket error: %s", exc)
     finally:
         session.sockets.discard(ws)
-        await session.release_editor(ws)
-        await asyncio.to_thread(manager.release_if_idle, session)
+        try:
+            await session.release_editor(ws)
+        finally:
+            await asyncio.shield(asyncio.to_thread(manager.release_if_idle, session))
 
 
 async def _authenticated(ws: WebSocket, project_id: str) -> bool | None:

@@ -48,7 +48,7 @@ def test_a_token_only_opens_its_own_project(owned):
 
 def test_projects_cannot_be_listed(owned):
     owner, _ = owned
-    assert owner.get("/api/projects").status_code == 405
+    assert owner.get("/api/projects").status_code in {404, 405}
 
 
 def test_summaries_only_include_projects_with_a_valid_token(owned):
@@ -92,6 +92,24 @@ def test_rename_and_delete(owned):
     assert owner.delete(url).json() == {"ok": True}
     assert owner.get(url).status_code == 404
     assert owner.get("/sites/goes-away/").status_code == 404
+
+
+def test_socket_accepts_the_page_it_is_served_from(owned):
+    _, project = owned
+    with TestClient(app, base_url="http://builder.example") as same_site:
+        with same_site.websocket_connect(f"/ws/projects/{project['id']}",
+                                         headers={"origin": "http://builder.example", "host": "builder.example"}) as ws:
+            ws.send_json({"type": "auth", "token": project["owner_token"]})
+            assert ws.receive_json()["type"] == "session.state"
+
+
+def test_published_address_uses_the_configured_scheme(owned, monkeypatch):
+    from app.config import settings
+    owner, project = owned
+    monkeypatch.setattr(settings, "public_scheme", "https")
+    owner.post(f"/api/projects/{project['id']}/approve")
+    site = owner.post(f"/api/projects/{project['id']}/publish", json={"site_name": "secure-site"}).json()
+    assert site["url"].startswith("https://secure-site.")
 
 
 def test_debug_routes_are_hidden_by_default(owned):

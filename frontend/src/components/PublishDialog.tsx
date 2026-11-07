@@ -84,7 +84,7 @@ export function PublishDialog({ projectId, published, siteSuffix, onPublished, o
 
         <label className="mt-4 block text-sm font-medium">Site name</label>
         <div className="mt-1 flex items-center overflow-hidden rounded-md border border-line focus-within:border-ink">
-          <span className="pl-3 font-mono text-sm text-stone-400">http://</span>
+          <span className="pl-3 font-mono text-sm text-stone-400">{published ? new URL(published.url).protocol : window.location.protocol}//</span>
           <input
             autoFocus
             value={name}

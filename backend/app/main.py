@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import orders, projects, versions, widgets
 from app.config import settings
@@ -94,3 +95,6 @@ app.include_router(versions.router)
 app.include_router(orders.router)
 app.include_router(widgets.router)
 app.include_router(ws.router)
+
+if settings.frontend_dist.is_dir():
+    app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="frontend")

@@ -5,6 +5,7 @@ import base64
 import json
 import logging
 import re
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
@@ -53,7 +54,7 @@ def _shapes(raw) -> list[Shape]:
 @router.websocket("/ws/projects/{project_id}")
 async def project_socket(ws: WebSocket, project_id: str) -> None:
     origin = ws.headers.get("origin")
-    if origin and origin not in settings.frontend_origins:
+    if origin and origin not in settings.frontend_origins and urlsplit(origin).netloc != ws.headers.get("host"):
         await ws.close(code=4403)
         return
     session = manager.get(project_id)

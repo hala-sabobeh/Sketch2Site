@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     public_host: str = "localhost"
     public_port: int = 8000
+    public_scheme: str = "http"
+    frontend_dist: Path = BACKEND_DIR.parent / "frontend" / "dist"
 
     llm_timeout_s: float = 60.0
     llm_max_retries: int = 3

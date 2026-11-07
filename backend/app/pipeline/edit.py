@@ -5,13 +5,14 @@ import logging
 import re
 import uuid
 from datetime import date
+from html import escape
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.llm.client import LLMClient, LLMError
 from app.llm.prompts import CHAT_SYSTEM, outline, page_summary
 from app.pipeline.themes import THEMES
-from app.pipeline.custom_html import MAX_HTML
+from app.pipeline.custom_html import MAX_HTML, safe_image_src
 from app.pipeline.safe_css import clean_declarations
 from app.pipeline.widget_policy import widget_code_allowed
 from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, NodePatch, Overlay,
@@ -36,6 +37,9 @@ REPLY_RE = re.compile(r'"reply"\s*:\s*"(.*?)"\s*,\s*"is_question"\s*:\s*(true|fa
 TRUSTED_IMAGE_PREFIX = "https://i.ytimg.com/"
 IMG_TAG_RE = re.compile(r'<img\b[^>]*?\bsrc\s*=\s*["\']?(https?://[^"\'\s>]+)[^>]*>', re.IGNORECASE)
 CSS_URL_RE = re.compile(r'url\(\s*["\']?(https?://[^"\')\s]+)', re.IGNORECASE)
+TEXT_KEYS = ("text", "content", "label", "title", "value")
+IMAGE_SOURCE_KEYS = ("src", "url", "image", "text")
+IMAGE_ADDRESS_RE = re.compile(r"^(https://|http://|/api/public/images/)\S+$", re.IGNORECASE)
 CSS_URL_DECL_RE = re.compile(r'[a-z-]+\s*:[^;{}]*url\(\s*["\']?(https?://[^"\')\s]+)[^;{}]*;?', re.IGNORECASE)
 
 
@@ -129,9 +133,16 @@ def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:
         return kept
 
     def clean_node(node: object) -> object:
+        nonlocal removed
         if not isinstance(node, dict):
             return node
         out = dict(node)
+        if out.get("type") == "image":
+            for key in IMAGE_SOURCE_KEYS:
+                value = out.get(key)
+                if isinstance(value, str) and IMAGE_ADDRESS_RE.match(value.strip()) and not known(value.strip()):
+                    del out[key]
+                    removed += 1
         if isinstance(out.get("html"), str):
             out["html"] = clean_html(out["html"])
         if "css" in out:
@@ -223,18 +234,55 @@ def _widget_height(value: object) -> str:
     return f"{min(max(height, 120), 1200)}px"
 
 
+def _node_text(spec: dict) -> str | None:
+    for key in TEXT_KEYS:
+        value = spec.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    parts = []
+    for child in spec.get("children") or []:
+        if isinstance(child, str):
+            parts.append(child)
+        elif isinstance(child, dict) and child.get("type") not in NODE_TYPES:
+            found = _node_text(child)
+            if found:
+                parts.append(found)
+    return " ".join(part.strip() for part in parts if part.strip()) or None
+
+
+def _image_html(address: str, alt: object) -> str:
+    label = escape(alt, quote=True) if isinstance(alt, str) else ""
+    return (f'<img src="{escape(address, quote=True)}" alt="{label}" '
+            'style="display:block;width:100%;height:auto;border-radius:var(--radius)">')
+
+
+def _image_address(spec: dict) -> str | None:
+    for key in IMAGE_SOURCE_KEYS:
+        value = spec.get(key)
+        if isinstance(value, str) and IMAGE_ADDRESS_RE.match(value.strip()) and safe_image_src(value.strip()):
+            return value.strip()
+    return None
+
+
 def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
     if not isinstance(spec, dict) or depth > MAX_DEPTH or budget[0] <= 0:
         return None
     node_type = spec.get("type")
+    if node_type == "text":
+        node_type = "paragraph"
     if node_type not in NODE_TYPES or node_type in {"page", "placeholder"}:
         return None
     if node_type == "html" and has_live_code(spec.get("html")):
         node_type = "widget"
     budget[0] -= 1
-    text = spec.get("text")
+    text = _node_text(spec) if node_type not in CONTAINER_TYPES else spec.get("text")
     layout = spec.get("layout") if spec.get("layout") in {"row", "column"} else None
     html = spec.get("html")
+    if node_type == "image":
+        address = _image_address(spec)
+        if address:
+            html = _image_html(address, spec.get("alt"))
+            text = None
     node = LayoutNode(id=_new_id(), type=node_type, layout=layout,
                       text=text.strip()[:2000] if isinstance(text, str) and text.strip() else None,
                       style=clean_style(spec.get("style") if isinstance(spec.get("style"), dict) else {}),
@@ -312,6 +360,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
     result = ApplyResult()
     ids = {n.id for n in tree.walk()}
     widgets = {n.id for n in tree.walk() if n.type == "widget"}
+    images = {n.id for n in tree.walk() if n.type == "image"}
     budget = [MAX_ADDED_NODES]
 
     def patch_for(node_id: str) -> NodePatch:
@@ -369,6 +418,10 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     p = patch_for(target)
                     p.style = {**p.style, **style}
                     ok = True
+            elif (kind == "text" and target in images and isinstance(op.get("text"), str)
+                  and _image_address({"src": op["text"]})):
+                patch_for(target).html = _image_html(op["text"].strip(), None)
+                ok = True
             elif kind == "text" and target in ids and isinstance(op.get("text"), str):
                 patch_for(target).text = op["text"].strip()[:2000]
                 ok = True

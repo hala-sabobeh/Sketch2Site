@@ -190,7 +190,8 @@ These work:
 - Interaction made only with CSS in custom HTML: <details> accordions, hover effects, tabs and filters \
 built from radio inputs, labels and :checked ~ selectors. A light/dark switch: a checkbox in custom HTML \
 plus page css such as body:has(#dark:checked) {{ background: #111; color: #eee; }}.
-- Photos: an <img> in custom HTML, only with an https URL or a /api/public/images/ address the user gave you. Never \
+- Text always goes in a node's "text" field, never in a child node.
+- Photos: an "image" node with "src" set to the address, or an <img> in custom HTML, only with an https URL or a /api/public/images/ address the user gave you. Never \
 invent an image address. Inside a widget, only /api/public/images/ addresses load; pictures from other sites do not.
 - A YouTube video: an image link in custom HTML using https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg that \
 opens the video on YouTube. Say that it opens on YouTube.

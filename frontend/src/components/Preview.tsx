@@ -24,6 +24,8 @@ export function Preview({ html, viewport, building }: Props) {
     if (!doc || !doc.body) return false
     const parsed = new DOMParser().parseFromString(markup, 'text/html')
     const before = doc.documentElement.scrollHeight
+    doc.documentElement.lang = parsed.documentElement.lang
+    doc.documentElement.dir = parsed.documentElement.dir
     doc.head.innerHTML = parsed.head.innerHTML
     doc.body.innerHTML = parsed.body.innerHTML
     const after = doc.documentElement.scrollHeight

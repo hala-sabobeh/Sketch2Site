@@ -214,6 +214,69 @@ def test_a_reconnecting_tab_does_not_take_over():
                 assert ws.receive_json()["editing"] is False
 
 
+BROKEN_REPLY = '{"reply": "Built it.", "is_question": false, "edits": [{"op": "title", "text": "Partial"}, {"op": "add", "node": {"type": "heading", "text": "Lost'
+GOOD_REPLY = json.dumps({"reply": "Built the page.", "is_question": False, "edits": [
+    {"op": "title", "text": "Complete"},
+    {"op": "add", "position": "bottom", "node": {"type": "heading", "text": "Fresh bread"}},
+]})
+
+
+class BrokenStreamLLM:
+    def __init__(self, retry_text=GOOD_REPLY, retry_error=None):
+        self.retry_text, self.retry_error = retry_text, retry_error
+
+    async def stream(self, task, messages, info, **kw):
+        info.model = "broken"
+        info.chunks.append(BROKEN_REPLY)
+        info.text = BROKEN_REPLY
+        yield BROKEN_REPLY
+
+    async def complete_json(self, task, messages, **kw):
+        if self.retry_error:
+            raise self.retry_error
+        return json.loads(self.retry_text), LLMResult(text=self.retry_text, model="retry", latency_ms=1)
+
+
+def run_turn(monkeypatch, fake, text="build a bakery site"):
+    import app.realtime.ai_scheduler as sched
+    monkeypatch.setattr(sched, "llm", fake)
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "chat.message", "text": text.replace("PID", pid)})
+            reply = recv_until(ws, "chat.reply", limit=40)
+            html = client.get(f"/api/projects/{pid}").json()["html"]
+    return reply, html
+
+
+def test_broken_reply_is_asked_again_and_replaced_by_the_full_result(monkeypatch):
+    reply, html = run_turn(monkeypatch, BrokenStreamLLM())
+    assert reply["text"] == "Built the page."
+    assert "<title>Complete</title>" in html and "Fresh bread" in html
+
+
+def test_broken_reply_that_cannot_be_retried_says_it_is_incomplete(monkeypatch):
+    from app.llm.client import LLMError
+    reply, html = run_turn(monkeypatch, BrokenStreamLLM(retry_error=LLMError("network", "down")))
+    assert "only part" in reply["text"] and "Built it" not in reply["text"]
+    assert "<title>Partial</title>" in html
+
+
+def test_uploaded_photo_reaches_the_page_even_if_the_model_forgets_it(monkeypatch):
+    address = "/api/public/images/PID/0123456789abcdef0123456789abcdef.png"
+    fake = FakeLLM()
+
+    async def forgetful(task, messages, **kw):
+        return LLMResult(text=json.dumps({"reply": "Added it.", "is_question": False, "edits": []}),
+                         model="fake", latency_ms=1)
+
+    fake.complete = forgetful
+    _, html = run_turn(monkeypatch, fake, f"Add this photo to the page: {address}")
+    assert 'src="/api/public/images/' in html
+
+
 def test_unknown_project_ws_closes():
     with TestClient(app) as client:
         with pytest.raises(Exception):

@@ -156,6 +156,8 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
                     await session.broadcast(session.preview_payload("preview.ai"))
                     last_shown = time.monotonic()
 
+    before_turn = session.user_overlay.model_copy(deep=True)
+    partial = None
     info = StreamInfo()
     raw: dict | None = None
     stream_error: LLMError | None = None
@@ -180,19 +182,33 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     is_question = False
     suggestions: list[str] = []
     model = info.model
+    if raw is None and received and not undone:
+        log.warning("reply from %s could not be parsed after %s edits, asking again", info.model, received)
+        async with session.lock:
+            partial = (session.user_overlay, applied, received)
+            session.user_overlay = before_turn
+            applied = received = 0
     if raw is None and received == 0:
         try:
             result = await edit.run_chat(llm, tree, page, session.theme_id, history, text)
         except LLMError as exc:
-            reply = _friendly(exc if stream_error is None or exc.code != "ai_disabled" else stream_error)
-            await asyncio.to_thread(session.add_message, "assistant", reply)
-            await session.broadcast({"type": "chat.reply", "text": reply, "is_question": False, "applied": 0,
-                                     "error": True})
-            await session.broadcast({"type": "ai.status", "state": "error", "seq": session.seq, "message": reply})
-            return
+            if partial is not None:
+                result = edit.ChatResult(reply="")
+            else:
+                reply = _friendly(exc if stream_error is None or exc.code != "ai_disabled" else stream_error)
+                await asyncio.to_thread(session.add_message, "assistant", reply)
+                await session.broadcast({"type": "chat.reply", "text": reply, "is_question": False, "applied": 0,
+                                         "error": True})
+                await session.broadcast({"type": "ai.status", "state": "error", "seq": session.seq, "message": reply})
+                return
         if result.edits:
             received = len(result.edits)
             await apply(result.edits)
+        if partial is not None and not applied:
+            async with session.lock:
+                session.user_overlay, applied, received = partial
+            await session.broadcast(session.preview_payload("preview.ai"))
+            result = edit.ChatResult(reply=edit.fallback_text("incomplete", text), model=result.model)
         reply, is_question, model = result.reply, result.is_question, result.model
         suggestions = result.suggestions
     else:
@@ -209,6 +225,12 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
 
     if is_question:
         suggestions = []
+    for address in edit.uploaded_photos(text):
+        async with session.lock:
+            current, _ = session.composed()
+            if address not in session.render() and edit.place_photo(address, session.user_overlay, current):
+                applied += 1
+                await session.broadcast(session.preview_payload("preview.ai"))
     if applied and not undone:
         async with session.lock:
             await asyncio.to_thread(session.create_version, f"Chat: {text[:80]}")

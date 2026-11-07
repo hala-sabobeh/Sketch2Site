@@ -191,6 +191,7 @@ These work:
 built from radio inputs, labels and :checked ~ selectors. A light/dark switch: a checkbox in custom HTML \
 plus page css such as body:has(#dark:checked) {{ background: #111; color: #eee; }}.
 - Text always goes in a node's "text" field, never in a child node.
+- A photo for an empty image placeholder replaces it: {{"op": "text", "target": "<image id>", "text": "<photo address>"}}.
 - Photos: an "image" node with "src" set to the address, or an <img> in custom HTML, only with an https URL or a /api/public/images/ address the user gave you. Never \
 invent an image address. Inside a widget, only /api/public/images/ addresses load; pictures from other sites do not.
 - A YouTube video: an image link in custom HTML using https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg that \

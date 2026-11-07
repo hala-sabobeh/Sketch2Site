@@ -62,6 +62,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   useEffect(() => {
     if (!projectId) return
     let closedByUs = false
+    editingRef.current = true
     let retry = 0
     let timer: number | undefined
 

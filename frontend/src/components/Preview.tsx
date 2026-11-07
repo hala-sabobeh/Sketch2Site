@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { morphChildren } from '../lib/morph'
 
 interface Props {
   html: string
@@ -26,8 +27,8 @@ export function Preview({ html, viewport, building }: Props) {
     const before = doc.documentElement.scrollHeight
     doc.documentElement.lang = parsed.documentElement.lang
     doc.documentElement.dir = parsed.documentElement.dir
-    doc.head.innerHTML = parsed.head.innerHTML
-    doc.body.innerHTML = parsed.body.innerHTML
+    morphChildren(doc.head, parsed.head)
+    morphChildren(doc.body, parsed.body)
     const after = doc.documentElement.scrollHeight
     if (buildingRef.current && after > before) {
       frameRef.current?.contentWindow?.scrollTo({ top: after, behavior: 'smooth' })

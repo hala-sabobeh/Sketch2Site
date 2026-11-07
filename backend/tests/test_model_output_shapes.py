@@ -1,0 +1,68 @@
+import pytest
+
+from app.pipeline import edit
+from app.pipeline.layout_to_html import render_html
+from app.schemas import LayoutNode, Overlay
+
+PHOTO = "/api/public/images/abc/0123456789abcdef0123456789abcdef.png"
+
+
+def build(*ops, tree=None):
+    tree = tree or LayoutNode(id="page", type="page")
+    overlay = Overlay()
+    result = edit.apply_edits(list(ops), overlay, tree)
+    from app.pipeline.compose import compose
+    composed, page = compose(tree, Overlay(), overlay)
+    return result, render_html(composed, "clean", page)
+
+
+@pytest.mark.parametrize("node", [
+    {"type": "logo", "children": [{"type": "text", "text": "Sunny Bakery"}]},
+    {"type": "logo", "content": "Sunny Bakery"},
+    {"type": "logo", "label": "Sunny Bakery"},
+    {"type": "logo", "children": ["Sunny Bakery"]},
+    {"type": "logo", "text": "Sunny Bakery"},
+])
+def test_text_is_found_however_the_model_nests_it(node):
+    _, html = build({"op": "add", "node": node})
+    assert "Sunny Bakery" in html and "Brand" not in html
+
+
+def test_loose_text_inside_a_section_becomes_a_paragraph():
+    _, html = build({"op": "add", "node": {"type": "section", "children": [{"type": "text", "text": "Fresh daily"}]}})
+    assert "<p" in html and "Fresh daily" in html
+
+
+def test_text_cannot_inject_markup():
+    _, html = build({"op": "add", "node": {"type": "heading", "children": [{"type": "text", "text": "<script>a()</script>"}]}})
+    assert "<script>a()" not in html
+
+
+@pytest.mark.parametrize("key", ["src", "url", "image", "text"])
+def test_image_node_shows_the_photo_from_any_field(key):
+    _, html = build({"op": "add", "node": {"type": "image", key: PHOTO, "alt": "Our shop"}})
+    assert f'src="{PHOTO}"' in html and 'alt="Our shop"' in html
+
+
+def test_photo_can_replace_an_existing_placeholder():
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(id="hero-img", type="image")])
+    result, html = build({"op": "text", "target": "hero-img", "text": PHOTO}, tree=tree)
+    assert result.applied == 1 and f'src="{PHOTO}"' in html
+
+
+@pytest.mark.parametrize("address", ["javascript:alert(1)", "http://x.test/a.png", "/etc/passwd"])
+def test_unsafe_image_addresses_are_not_used(address):
+    _, html = build({"op": "add", "node": {"type": "image", "src": address}})
+    assert address not in html.replace("&quot;", "") or "<img" not in html
+
+
+def test_image_address_invented_by_the_model_is_removed():
+    op = {"op": "add", "node": {"type": "image", "src": "https://stock.example/fake.jpg"}}
+    cleaned, removed = edit.strip_invented_images(op, "make a hero")
+    assert removed == 1 and "src" not in cleaned["node"]
+
+
+def test_image_address_from_the_user_is_kept():
+    op = {"op": "add", "node": {"type": "image", "text": PHOTO}}
+    cleaned, removed = edit.strip_invented_images(op, f"Add this photo: {PHOTO}")
+    assert removed == 0 and cleaned["node"]["text"] == PHOTO

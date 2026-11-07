@@ -69,6 +69,10 @@ def _safe_url(value: str, kind: str) -> bool:
                                                      "data:image/gif", "data:image/webp"))
 
 
+def safe_image_src(value: str) -> bool:
+    return _safe_url(value, "src")
+
+
 class _Sanitizer(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)

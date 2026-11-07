@@ -41,6 +41,11 @@ def test_widgets_that_could_leak_visitor_data_are_refused(code):
     "<p>Our location is downtown</p><script>var location_name='Amman';if(location_name=='x'){}</script>",
     "<form data-order><input name='name'><input name='phone' placeholder='Your phone'><input name='cardamom-latte'></form>",
     "<img src='/api/public/images/abc123'><img src='data:image/png;base64,AAAA'>",
+    "<script>document.querySelectorAll('button').forEach(function (b) { b.onclick = function(){ go(b) } })</script>",
+    "<script>var r = items.map(function(i){ return i.price })</script>",
+    "<div id='card'><h3 class='card'>Latte</h3><button name='pin'>Add</button></div>",
+    "<script>var s = 'a'; if (window.location.hash == '#x') { s = 'b' }</script>",
+    "<script>var im = 'Image'; function Open() {}; open();</script>",
 ])
 def test_normal_widgets_are_allowed(code):
     assert widget_code_allowed(code)

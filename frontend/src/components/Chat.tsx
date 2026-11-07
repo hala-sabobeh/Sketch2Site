@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '../lib/i18n'
 import type { AiState, ChatMsg } from '../types'
+
+const ARABIC_SUGGESTIONS = [
+  'موقع لمخبز صغير: شريط تنقل، صورة كبيرة في الأعلى، قائمة بالأسعار، آراء الزبائن، ساعات العمل، نموذج تواصل وتذييل. ألوان دافئة.',
+  'موقع شخصي لمهندس ذكاء اصطناعي: قائمة جانبية، نبذة عني، مشاريع على شكل بطاقات، مهارات، وقسم للتواصل. تصميم داكن وعصري.',
+  'صفحة تعريفية لتطبيق موبايل: أزرار تحميل، 3 بطاقات للمزايا، أسعار بثلاث باقات، أسئلة شائعة وتذييل.',
+  'خلّي الأزرار دائرية وزهرية',
+]
 
 const SUGGESTIONS = [
   'A website for a small bakery: navbar, hero with a big photo, menu with prices, customer reviews, opening hours, contact form and footer. Warm colors, serif headings.',
@@ -13,9 +21,12 @@ interface Props {
   aiState: AiState
   aiAvailable: boolean
   onSend: (text: string) => boolean
+  readOnly?: boolean
+  draftAddition?: { text: string; id: number } | null
 }
 
-export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
+export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false, draftAddition = null }: Props) {
+  const { t, lang } = useI18n()
   const [text, setText] = useState('')
   const [sendError, setSendError] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -31,6 +42,12 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
   }, [thinking])
 
   useEffect(() => {
+    if (!draftAddition) return
+    setText((current) => (current.trim() ? `${current.trim()} ${draftAddition.text}` : draftAddition.text))
+    inputRef.current?.focus()
+  }, [draftAddition])
+
+  useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages.length, thinking])
   useEffect(() => {
@@ -41,14 +58,14 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
   }, [text])
 
   const submit = (value: string) => {
-    const t = value.trim()
-    if (!t || thinking) return
-    if (onSend(t)) {
+    const message = value.trim()
+    if (!message || thinking || readOnly) return
+    if (onSend(message)) {
       setText('')
       setSendError(null)
     } else {
-      setText(t)
-      setSendError('Not connected to the backend. Your message is still here; try again when reconnected.')
+      setText(message)
+      setSendError(t('Not connected to the backend. Your message is still here; try again when reconnected.'))
     }
   }
 
@@ -58,14 +75,14 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
         {messages.length === 0 && (
           <div className="space-y-2">
             <p className="text-sm text-stone-500">
-              Draw a layout on the canvas, or describe the website you want here. Then keep chatting to change
-              anything.
+              {t('Draw a layout on the canvas, or describe the website you want here. Then keep chatting to change anything.')}
             </p>
             <div className="flex flex-wrap gap-2">
-              {SUGGESTIONS.map((s) => (
+              {(lang === 'ar' ? ARABIC_SUGGESTIONS : SUGGESTIONS).map((s) => (
                 <button
                   key={s}
-                  className="btn max-w-md text-left text-xs leading-snug"
+                  dir="auto"
+                  className="btn max-w-md text-start text-xs leading-snug"
                   onClick={() => submit(s)}
                   disabled={!aiAvailable}
                   title={s}
@@ -98,7 +115,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
                     <button
                       key={`${i}-${index}`}
                       type="button"
-                      className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-left text-xs text-stone-700 transition hover:border-ink hover:bg-stone-100 disabled:opacity-40"
+                      className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-start text-xs text-stone-700 transition hover:border-ink hover:bg-stone-100 disabled:opacity-40"
                       onClick={() => submit(suggestion)}
                       disabled={thinking || !aiAvailable}
                     >
@@ -110,7 +127,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
             </div>
           </div>
         ))}
-        {thinking && <div className="font-mono text-xs text-stone-500">Waiting for the AI model... {waited}s</div>}
+        {thinking && <div className="font-mono text-xs text-stone-500">{t('Waiting for the AI model... {seconds}s', { seconds: waited })}</div>}
       </div>
       <form
         className="flex items-end gap-2 border-t border-line bg-white px-3 py-2"
@@ -136,13 +153,13 @@ export function Chat({ messages, aiState, aiAvailable, onSend }: Props) {
           }}
           placeholder={
             aiAvailable
-              ? 'Describe your website or a change... (Enter to send, Shift+Enter for a new line)'
-              : 'Add OPENROUTER_API_KEY to backend/.env to enable the assistant'
+              ? t('Describe your website or a change... (Enter to send, Shift+Enter for a new line)')
+              : t('Add OPENROUTER_API_KEY to backend/.env to enable the assistant')
           }
           className="max-h-[180px] flex-1 resize-none rounded-md border border-line px-3 py-2 text-sm leading-relaxed outline-none focus:border-ink"
         />
-        <button type="submit" className="btn btn-primary" disabled={!text.trim() || thinking}>
-          Send
+        <button type="submit" className="btn btn-primary" disabled={!text.trim() || thinking || readOnly}>
+          {t('Send')}
         </button>
       </form>
       {sendError && <p role="status" className="bg-white px-3 pb-2 text-xs text-red-700">{sendError}</p>}

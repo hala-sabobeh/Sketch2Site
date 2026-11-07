@@ -1,8 +1,9 @@
 import json
 
-from fastapi.testclient import TestClient
+from tests.helpers import OwnerClient as TestClient
 
 from app.main import app
+from tests.helpers import publish_site
 from app.pipeline.ai_enrich import validate_additions, validate_patches
 from app.pipeline.shapes_to_layout import shapes_to_layout
 from app.llm.prompts import CHAT_SYSTEM, WIDGET_EXAMPLE
@@ -261,6 +262,7 @@ def test_chat_never_builds_card_or_password_fields():
 def test_card_numbers_and_passwords_are_not_stored_from_submissions():
     with TestClient(app) as client:
         project = client.post("/api/projects", json={"name": "Shop"}).json()
+        publish_site(client, project["id"])
         response = client.post(
             f"/api/public/orders/{project['id']}",
             content="name=Sam&password=abc&note=4242+4242+4242+4242&phone=0599123456",
@@ -268,13 +270,14 @@ def test_card_numbers_and_passwords_are_not_stored_from_submissions():
         )
         assert response.status_code == 201
         orders = client.get(f"/api/projects/{project['id']}/orders",
-                            headers={"x-orders-token": project["owner_token"]}).json()
+                            headers={"x-owner-token": project["owner_token"]}).json()
     assert orders[0]["payload"] == {"name": "Sam", "phone": "0599123456"}
 
 
 def test_order_confirmation_shows_the_number_and_details_safely():
     with TestClient(app) as client:
         project = client.post("/api/projects", json={"name": "Shop"}).json()
+        publish_site(client, project["id"])
         response = client.post(
             f"/api/public/orders/{project['id']}?embedded=1&bg=%231a120b&text=red;}}&accent=%23c9a96e",
             content="order=2+x+Latte&name=%3Cb%3ESam%3C%2Fb%3E",
@@ -291,6 +294,7 @@ def test_order_confirmation_shows_the_number_and_details_safely():
 def test_arabic_orders_get_an_arabic_confirmation():
     with TestClient(app) as client:
         project = client.post("/api/projects", json={"name": "Shop"}).json()
+        publish_site(client, project["id"])
         response = client.post(
             f"/api/public/orders/{project['id']}?embedded=1",
             content="name=%D8%B3%D8%A7%D9%85".encode(),

@@ -8,6 +8,7 @@ import re
 from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline.custom_html import render_custom
 from app.pipeline.safe_css import declarations_to_str, scope_stylesheet
+from app.pipeline.widget_policy import widget_code_allowed
 from app.pipeline.themes import FONTS, get_theme
 from app.schemas import LayoutNode, PageStyle
 
@@ -38,6 +39,8 @@ IMAGE_SVG = (
     '<path d="M4 44 L22 22 L34 34 L42 26 L60 44 Z"/></svg>'
 )
 
+TAG_OR_STYLE_RE = re.compile(r"<style\b.*?</style>|<script\b.*?</script>|<[^>]+>", re.IGNORECASE | re.DOTALL)
+
 BASE_CSS = """
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%}
@@ -59,7 +62,7 @@ a{color:inherit}
 .navbar{display:flex;align-items:center;gap:var(--space);padding:16px var(--space);
   background:var(--nav-bg);border-bottom:1px solid var(--border);
   margin:0 calc(var(--space)*-1);position:sticky;top:0;z-index:10}
-.navbar>.logo:first-child{margin-right:auto}
+.navbar>.logo:first-child{margin-inline-end:auto}
 .section{padding:calc(var(--space)*1.2) 0}
 .card,.form{background:var(--surface);border:1px solid var(--border);
   border-radius:var(--radius);padding:var(--space)}
@@ -94,10 +97,10 @@ hr.divider{border:none;border-top:1px solid var(--border);width:100%}
 .with-sidebar{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
 .with-sidebar>.page{max-width:none;width:100%}
 .sidebar{display:flex;flex-direction:column;gap:14px;padding:24px 20px;background:var(--nav-bg);
-  border-right:1px solid var(--border);position:sticky;top:0;height:100vh;overflow-y:auto}
+  border-inline-end:1px solid var(--border);position:sticky;top:0;height:100vh;overflow-y:auto}
 .sidebar>.logo{margin-bottom:12px}
-.list{padding-left:1.2em;color:var(--muted);display:flex;flex-direction:column;gap:6px}
-.quote{border-left:4px solid var(--accent);padding:8px 0 8px 20px;font-size:1.15rem;font-style:italic}
+.list{padding-inline-start:1.2em;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+.quote{border-inline-start:4px solid var(--accent);padding-block:8px;padding-inline-start:20px;font-size:1.15rem;font-style:italic}
 .quote p{color:var(--text)}
 .media{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
   display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;width:100%}
@@ -106,11 +109,12 @@ hr.divider{border:none;border-top:1px solid var(--border);width:100%}
   linear-gradient(90deg,var(--border) 1px,transparent 1px);background-size:32px 32px}
 .custom{width:100%;overflow-wrap:anywhere}
 .widget{width:100%;border:0;display:block}
+html[dir="rtl"] h1,html[dir="rtl"] h2,html[dir="rtl"] h3,html[dir="rtl"] h4{letter-spacing:0}
 .custom *{max-width:100%;min-width:0}
 @media (max-width:720px){.with-sidebar{grid-template-columns:1fr}
-  .sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:none;
+  .sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-inline-end:none;
   border-bottom:1px solid var(--border)}.row{flex-direction:column}.navbar.row,.navbar{flex-direction:row;flex-wrap:wrap;
-  position:sticky;top:0;gap:8px 16px}.navbar>.logo:first-child{margin-right:auto;width:auto}[data-wp]{width:100%!important}}
+  position:sticky;top:0;gap:8px 16px}.navbar>.logo:first-child{margin-inline-end:auto;width:auto}[data-wp]{width:100%!important}}
 """
 
 
@@ -236,6 +240,8 @@ def _slug(text: str) -> str:
 
 
 def _widget_frame(node: LayoutNode, parent_layout: str, project_id: str | None) -> str:
+    if not widget_code_allowed(node.html or ""):
+        return f'<div{_attrs(node, "placeholder", parent_layout)}>This interactive section was removed for safety.</div>'
     payload = json.dumps({"code": node.html or "", "vars": dict(palette_var.get() or {})})
     encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).rstrip(b"=").decode("ascii")
     title = escape(node.text or "Interactive section", quote=True)
@@ -405,6 +411,18 @@ def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle |
         palette_var.reset(token)
 
 
+def _page_language(tree: LayoutNode, page: PageStyle) -> tuple[str, str]:
+    parts = [page.title or ""]
+    for node in tree.walk():
+        parts.append(node.text or "")
+        if node.html:
+            parts.append(TAG_OR_STYLE_RE.sub(" ", node.html))
+    text = " ".join(parts)
+    arabic = sum("\u0600" <= ch <= "\u06ff" for ch in text)
+    latin = sum(ch.isascii() and ch.isalpha() for ch in text)
+    return ("ar", "rtl") if arabic > latin else ("en", "ltr")
+
+
 def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str],
                      project_id: str | None = None) -> str:
     title = escape(page.title or "My site")
@@ -421,8 +439,9 @@ def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str],
         body = ('<div class="empty"><h2>Describe your website in the chat below</h2>'
                 "<p>For example: a website for a small bakery with a menu, prices, "
                 "customer reviews and a contact form, warm colors.</p></div>")
+    lang, direction = _page_language(tree, page)
     return (
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        f"<!doctype html><html lang=\"{lang}\" dir=\"{direction}\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         f"<title>{title}</title><style>{_css_vars(pairs)}{BASE_CSS}</style>"
         f"{_page_css(page)}</head>"

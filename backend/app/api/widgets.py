@@ -7,7 +7,7 @@ router = APIRouter(tags=["widgets"])
 
 WIDGET_POLICY = (
     "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; "
-    "style-src 'unsafe-inline'; img-src https: data:; font-src data:; form-action 'self'; base-uri 'none'"
+    "style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'"
 )
 
 LOADER = """<!doctype html><meta charset="utf-8"><script>

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ownerToken } from '../lib/api'
 import type { AiState, ChatMsg, PublishedSite } from '../types'
 
 export type ConnState = 'connecting' | 'open' | 'closed'
+
+const NO_RETRY_CODES = new Set([4401, 4403, 4404])
 
 export interface CanvasHandlers {
   onSessionState: (doc: unknown | null) => void
@@ -10,6 +13,8 @@ export interface CanvasHandlers {
 
 export interface ProjectSocket {
   conn: ConnState
+  editing: boolean
+  claimEditing: () => void
   html: string
   htmlSource: 'instant' | 'ai'
   aiState: AiState
@@ -39,6 +44,8 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const latestDocRef = useRef<{ doc: unknown | null } | null>(null)
 
   const [conn, setConn] = useState<ConnState>('connecting')
+  const [editing, setEditing] = useState(true)
+  const editingRef = useRef(true)
   const [html, setHtml] = useState('')
   const [htmlSource, setHtmlSource] = useState<'instant' | 'ai'>('instant')
   const [aiState, setAiState] = useState<AiState>('idle')
@@ -55,12 +62,22 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   useEffect(() => {
     if (!projectId) return
     let closedByUs = false
+    editingRef.current = true
     let retry = 0
     let timer: number | undefined
 
+    const markEditing = (active: boolean) => {
+      editingRef.current = active
+      setEditing(active)
+    }
+
     const handle = (msg: Record<string, any>) => {
       switch (msg.type) {
+        case 'editor.status':
+          markEditing(Boolean(msg.active))
+          break
         case 'session.state':
+          markEditing(msg.editing !== false)
           setHtml(msg.html)
           setThemeId(msg.theme_id)
           setAiAvailable(Boolean(msg.ai_available))
@@ -132,6 +149,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
       wsRef.current = ws
       ws.onopen = () => {
         retry = 0
+        ws.send(JSON.stringify({ type: 'auth', token: ownerToken(projectId), claim: editingRef.current }))
         setConn('open')
       }
       ws.onmessage = (ev) => {
@@ -141,10 +159,16 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           console.warn('bad message', err)
         }
       }
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (wsRef.current === ws) wsRef.current = null
         if (closedByUs) return
         setConn('closed')
+        if (NO_RETRY_CODES.has(event.code)) {
+          window.dispatchEvent(new CustomEvent('sketch2site:toast', {
+            detail: 'This browser no longer has access to this site. Open another one from Sites.',
+          }))
+          return
+        }
         const delay = Math.min(1000 * 2 ** retry, 10000)
         retry += 1
         timer = window.setTimeout(connect, delay)
@@ -160,6 +184,11 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
       latestDocRef.current = null
     }
   }, [projectId])
+
+  const claimEditing = useCallback(() => {
+    const ws = wsRef.current
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'editor.claim' }))
+  }, [])
 
   const send = useCallback((msg: Record<string, unknown>) => {
     const ws = wsRef.current
@@ -186,6 +215,8 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
 
   return {
     conn,
+    editing,
+    claimEditing,
     html,
     htmlSource,
     aiState,

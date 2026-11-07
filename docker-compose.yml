@@ -1,0 +1,19 @@
+services:
+  sketch2site:
+    build:
+      context: .
+      args:
+        VITE_TLDRAW_LICENSE_KEY: ${VITE_TLDRAW_LICENSE_KEY:-}
+    ports:
+      - "8000:8000"
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      PUBLIC_PORT: ${PUBLIC_PORT:-8000}
+      PUBLIC_SCHEME: ${PUBLIC_SCHEME:-http}
+    volumes:
+      - sketch2site-data:/app/backend/data
+    restart: unless-stopped
+
+volumes:
+  sketch2site-data:

@@ -47,6 +47,7 @@ class StreamInfo:
 
 
 CALL_LOG: deque[dict[str, Any]] = deque(maxlen=200)
+DAILY_WINDOW_S = 86_400.0
 
 
 def parse_json(text: str) -> dict[str, Any]:
@@ -91,12 +92,21 @@ class LLMClient:
     def __init__(self, cfg: Settings = settings, http: httpx.AsyncClient | None = None):
         self.cfg = cfg
         self._http = http
+        self._budget: deque[float] = deque()
 
     @property
     def http(self) -> httpx.AsyncClient:
         if self._http is None:
             self._http = httpx.AsyncClient(timeout=self.cfg.llm_timeout_s)
         return self._http
+
+    def _spend_budget(self) -> None:
+        now = time.monotonic()
+        while self._budget and now - self._budget[0] >= DAILY_WINDOW_S:
+            self._budget.popleft()
+        if len(self._budget) >= self.cfg.llm_calls_per_day:
+            raise LLMError("daily_limit", "the daily AI limit for this server was reached")
+        self._budget.append(now)
 
     async def aclose(self) -> None:
         if self._http is not None:
@@ -145,6 +155,7 @@ class LLMClient:
                 self._record(task, model, 0, True, cached=True)
                 return LLMResult(text=text, model=model, latency_ms=0, cached=True)
 
+        self._spend_budget()
         started = time.perf_counter()
         try:
             if self.cfg.provider == "ollama":
@@ -164,6 +175,7 @@ class LLMClient:
                      max_tokens: int = 8000, json_mode: bool = True) -> AsyncIterator[str]:
         if not self.cfg.ai_available:
             raise LLMError("ai_disabled", "AI is not configured (set OPENROUTER_API_KEY in .env)")
+        self._spend_budget()
         models = list(self.cfg.models_for(task))
         body: dict[str, Any] = {"messages": messages, "temperature": temperature,
                                 "max_tokens": max_tokens, "stream": True}

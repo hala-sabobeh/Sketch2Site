@@ -8,7 +8,7 @@ from app.config import settings
 from app.llm.client import LLMError, StreamInfo, llm, parse_json
 from app.pipeline import ai_enrich, edit
 from app.pipeline.tree_diff import changed_sections, diff_trees
-from app.realtime.session import ProjectSession
+from app.realtime.session import ProjectSession, manager
 
 log = logging.getLogger("sketch2site.ai")
 
@@ -49,6 +49,11 @@ async def _run_enrich(session: ProjectSession, seq: int, focus: set[str]) -> Non
         log.warning("AI pass failed: %s", exc)
         await session.broadcast({"type": "ai.status", "state": "error", "seq": seq, "message": _friendly(exc)})
         return
+    except Exception:  # noqa: BLE001
+        log.exception("AI pass crashed")
+        await session.broadcast({"type": "ai.status", "state": "error", "seq": seq,
+                                 "message": "The drawing could not be polished this time."})
+        return
 
     async with session.lock:
         if session.seq != seq:
@@ -72,9 +77,26 @@ async def _run_enrich(session: ProjectSession, seq: int, focus: set[str]) -> Non
 
 
 def start_chat(session: ProjectSession, text: str) -> None:
-    task = asyncio.create_task(_run_chat(session, text))
+    task = asyncio.create_task(_guarded_chat(session, text))
     session.chat_tasks.add(task)
     task.add_done_callback(session.chat_tasks.discard)
+    task.add_done_callback(lambda _: manager.release_if_idle(session))
+
+
+async def _guarded_chat(session: ProjectSession, text: str) -> None:
+    try:
+        await asyncio.wait_for(_run_chat(session, text), settings.chat_timeout_s)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001
+        log.exception("chat turn failed")
+        session.dirty = True
+        await asyncio.to_thread(session.persist)
+        reply = edit.fallback_text("crashed", text)
+        await asyncio.to_thread(session.add_message, "assistant", reply)
+        await session.broadcast({"type": "chat.reply", "text": reply, "is_question": False, "applied": 0,
+                                 "error": True})
+        await session.broadcast({"type": "ai.status", "state": "error", "seq": session.seq, "message": reply})
 
 
 async def _run_chat(session: ProjectSession, text: str) -> None:
@@ -210,6 +232,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
 def _friendly(exc: LLMError) -> str:
     return {
         "rate_limited": "The free model is rate limited right now. Try again in a minute.",
+        "daily_limit": "The AI limit for today was reached. Your site is safe, and you can continue tomorrow.",
         "ai_disabled": "AI is off. Add your OPENROUTER_API_KEY to backend/.env.",
         "network": "Could not reach the AI provider. Check your internet connection.",
     }.get(exc.code, f"AI error: {str(exc)[:160]}")

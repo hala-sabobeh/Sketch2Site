@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.api import orders, projects, versions, widgets
+from app.api import images, orders, projects, versions, widgets
 from app.config import settings
 from app.db.database import init_db
 from app.llm.client import llm
@@ -16,6 +17,16 @@ from app.realtime import ws
 from app.realtime.session import manager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+PUBLISHED_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; "
+        "font-src https: data:; media-src https:; frame-src 'self'; form-action 'self'; base-uri 'none'; "
+        "object-src 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
 
 NOT_FOUND_PAGE = ("<!doctype html><meta charset=utf-8><title>Not found</title>"
                   "<body style='font-family:system-ui;display:grid;place-items:center;height:90vh;color:#555'>"
@@ -31,7 +42,14 @@ async def lifespan(_: FastAPI):
     await llm.aclose()
 
 
-app = FastAPI(title="Sketch2Site", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Sketch2Site",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.debug_endpoints else None,
+    redoc_url="/redoc" if settings.debug_endpoints else None,
+    openapi_url="/openapi.json" if settings.debug_endpoints else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -60,7 +78,7 @@ async def published_sites(request: Request, call_next):
         html = read_site(name)
         if html is None:
             return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
-        return HTMLResponse(html, headers={"Content-Security-Policy": "script-src 'none'"})
+        return HTMLResponse(html, headers=PUBLISHED_HEADERS)
     return await call_next(request)
 
 
@@ -69,11 +87,15 @@ def site_by_path(name: str) -> HTMLResponse:
     html = read_site(name)
     if html is None:
         return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
-    return HTMLResponse(html, headers={"Content-Security-Policy": "script-src 'none'"})
+    return HTMLResponse(html, headers=PUBLISHED_HEADERS)
 
 
 app.include_router(projects.router)
 app.include_router(versions.router)
 app.include_router(orders.router)
+app.include_router(images.router)
 app.include_router(widgets.router)
 app.include_router(ws.router)
+
+if settings.frontend_dist.is_dir():
+    app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="frontend")

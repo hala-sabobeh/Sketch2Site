@@ -6,8 +6,9 @@ import time
 from typing import Any
 
 from fastapi import WebSocket
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
+from app.config import settings
 from app.db.database import db_session
 from app.db.models import ChatMessage, Project, PublishedSite, SiteOrder, Version
 from app.pipeline.compose import compose, prune_overlay
@@ -26,6 +27,7 @@ class ProjectSession:
         self.name = project.name
         self.lock = asyncio.Lock()
         self.sockets: set[WebSocket] = set()
+        self.editor: WebSocket | None = None
         self.theme_id = project.theme_id if project.theme_id in THEMES else "clean"
         self.current_version_id = project.current_version_id
 
@@ -80,6 +82,33 @@ class ProjectSession:
         for ws in dead:
             self.sockets.discard(ws)
 
+
+    async def set_editor(self, ws: WebSocket | None) -> None:
+        previous, self.editor = self.editor, ws
+        if previous is ws:
+            return
+        for socket, active in ((previous, False), (ws, True)):
+            if socket is None or socket not in self.sockets:
+                continue
+            try:
+                await socket.send_json({"type": "editor.status", "active": active})
+                if active:
+                    await socket.send_json({"type": "canvas.load", "doc": self.doc})
+            except Exception:  # noqa: BLE001
+                self.sockets.discard(socket)
+
+    async def release_editor(self, ws: WebSocket) -> None:
+        if self.editor is ws:
+            self.editor = None
+            await self.set_editor(next(iter(self.sockets), None))
+
+    async def close_sockets(self, code: int) -> None:
+        for ws in list(self.sockets):
+            try:
+                await ws.close(code=code)
+            except Exception:  # noqa: BLE001
+                pass
+        self.sockets.clear()
 
     def apply_shapes(self, *, snapshot: list[Shape] | None = None, added: list[Shape] = (),
                      updated: list[Shape] = (), removed: list[str] = (), seq: int = 0) -> float:
@@ -152,9 +181,23 @@ class ProjectSession:
             db.flush()
             self.current_version_id = v.id
             out = version_dict(v)
+            self._trim_versions(db)
         self.dirty = False
         self.persist()
         return out
+
+    def _trim_versions(self, db) -> None:
+        oldest = db.scalars(select(Version.id).where(Version.project_id == self.project_id)
+                            .order_by(Version.number.desc()).offset(settings.max_versions_per_project)).all()
+        if not oldest:
+            return
+        keep = {self.current_version_id}
+        keep.update(db.scalars(select(PublishedSite.version_id).where(PublishedSite.project_id == self.project_id)))
+        keep.add(db.scalar(select(Version.id).where(Version.project_id == self.project_id, Version.approved)
+                           .order_by(Version.number.desc()).limit(1)))
+        removable = [version_id for version_id in oldest if version_id not in keep]
+        if removable:
+            db.execute(delete(Version).where(Version.id.in_(removable)))
 
     def list_versions(self) -> list[dict[str, Any]]:
         with db_session() as db:
@@ -214,6 +257,10 @@ class ProjectSession:
             return True
         return False
 
+    def is_idle(self) -> bool:
+        return (not self.sockets and not self.chat_tasks
+                and (self.ai_task is None or self.ai_task.done()) and not self.lock.locked())
+
     def theme_options(self) -> list[dict[str, Any]]:
         return [{"id": tid, "label": get_theme(tid)["label"], "html": self.render(tid),
                  "selected": tid == self.theme_id} for tid in THEMES]
@@ -238,7 +285,25 @@ class SessionManager:
                 return None
             session = ProjectSession(project)
         self._sessions[project_id] = session
+        self._evict_oldest_idle()
         return session
+
+    def _evict_oldest_idle(self) -> None:
+        overflow = len(self._sessions) - settings.max_sessions
+        if overflow <= 0:
+            return
+        for project_id, session in list(self._sessions.items()):
+            if overflow <= 0:
+                break
+            if session.is_idle():
+                session.persist()
+                del self._sessions[project_id]
+                overflow -= 1
+
+    def release_if_idle(self, session: ProjectSession) -> None:
+        if self._sessions.get(session.project_id) is session and session.is_idle():
+            session.persist()
+            del self._sessions[session.project_id]
 
     def drop(self, project_id: str) -> None:
         session = self._sessions.pop(project_id, None)

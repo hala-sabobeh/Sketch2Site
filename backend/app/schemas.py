@@ -43,20 +43,42 @@ COLOR_KEYS = {"bg", "color"}
 FONT_CHOICES = {"sans", "serif", "mono", "rounded", "display"}
 
 
-SENSITIVE_FIELD_RE = re.compile(
-    r"card|cvv|cvc|password|passcode|بطاق|فيزا|كلمة\s*(السر|المرور|سر)|رمز\s*(الأمان|الامان|الحماية)",
-    re.IGNORECASE,
+SENSITIVE_ARABIC_RE = re.compile(
+    r"بطاق|فيزا|ماستر\s*كارد|كلم[ةه]\s*(ال)?(سر|مرور)|(ال)?رقم\s*السري|رمز\s*(ال)?(أمان|امان|حماية|تحقق)"
 )
+SENSITIVE_WORDS = {
+    "cards", "creditcard", "debitcard", "cardnumber", "cardno", "cardnum", "cardholder", "mastercard", "amex",
+    "cc", "ccnum", "ccnumber", "ccv", "cvv", "cvv2", "cvc", "cvc2", "password", "passwd", "passcode", "pwd",
+}
+HARMLESS_CARD_PREFIXES = {"gift", "business", "greeting", "post", "loyalty", "birthday", "menu"}
+
+
+def _words(label: str) -> list[str]:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", label)
+    return [word for word in re.split(r"[^a-z0-9]+", spaced.lower()) if word]
 
 
 def is_sensitive_field(label: str) -> bool:
-    return bool(SENSITIVE_FIELD_RE.search(label))
+    if SENSITIVE_ARABIC_RE.search(label):
+        return True
+    words = _words(label)
+    if SENSITIVE_WORDS.intersection(words) or words == ["pin"] or words == ["visa"]:
+        return True
+    for index, word in enumerate(words):
+        following = words[index + 1] if index + 1 < len(words) else ""
+        if word == "card" and (index == 0 or words[index - 1] not in HARMLESS_CARD_PREFIXES):
+            return True
+        if (word, following) in {("security", "code"), ("pin", "code"), ("visa", "number"), ("visa", "card")}:
+            return True
+    return False
 
 
 def looks_like_card_number(value: str) -> bool:
     digits = re.sub(r"[\s-]", "", value)
     if not digits.isascii() or not digits.isdigit() or not 13 <= len(digits) <= 19:
         return False
+    if len(digits) >= 16:
+        return True
     total = 0
     for position, char in enumerate(reversed(digits)):
         number = int(char)
@@ -189,6 +211,19 @@ class Overlay(BaseModel):
 
 class CreateProject(BaseModel):
     name: str = "Untitled site"
+
+
+class RenameProject(BaseModel):
+    name: str
+
+
+class OwnedProject(BaseModel):
+    id: str
+    token: str
+
+
+class ProjectSummaries(BaseModel):
+    projects: list[OwnedProject] = Field(default_factory=list)
 
 
 class SelectTheme(BaseModel):

@@ -37,7 +37,7 @@ def site_suffix() -> str:
 
 
 def site_url(name: str) -> str:
-    return f"http://{name}{site_suffix()}"
+    return f"{settings.public_scheme}://{name}{site_suffix()}"
 
 
 def site_dir(name: str) -> Path:

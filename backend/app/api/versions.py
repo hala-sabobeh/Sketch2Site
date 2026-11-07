@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.auth import require_owner
 from app.api.projects import get_session
 from app.pipeline.themes import THEMES
 from app.publish import local
 from app.realtime.session import ProjectSession
 from app.schemas import PublishRequest, SaveVersion, SelectTheme
 
-router = APIRouter(prefix="/api/projects/{project_id}", tags=["versions"])
+router = APIRouter(prefix="/api/projects/{project_id}", tags=["versions"], dependencies=[Depends(require_owner)])
 
 
 async def _after_restore(session: ProjectSession) -> None:

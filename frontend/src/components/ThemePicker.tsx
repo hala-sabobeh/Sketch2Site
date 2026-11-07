@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
+import { useI18n } from '../lib/i18n'
 import type { ThemeOption } from '../types'
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export function ThemePicker({ projectId, onClose, onError }: Props) {
+  const { t } = useI18n()
   const [options, setOptions] = useState<ThemeOption[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -29,14 +31,14 @@ export function ThemePicker({ projectId, onClose, onError }: Props) {
   }
 
   return (
-    <div className="absolute right-3 top-14 z-[600] w-[min(720px,calc(100vw-24px))] rounded-xl border border-line bg-white p-4 shadow-xl">
+    <div className="absolute end-3 top-14 z-[600] w-[min(720px,calc(100vw-24px))] rounded-xl border border-line bg-white p-4 shadow-xl">
       <div className="mb-3 flex items-center justify-between">
-        <span className="panel-label">Style options</span>
+        <span className="panel-label">{t('Style options')}</span>
         <button className="text-sm text-stone-500 hover:text-ink" onClick={onClose}>
-          Close
+          {t('Close')}
         </button>
       </div>
-      {!options && <p className="text-sm text-stone-500">Rendering options...</p>}
+      {!options && <p className="text-sm text-stone-500">{t('Rendering options...')}</p>}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {options?.map((o) => (
           <button
@@ -44,11 +46,11 @@ export function ThemePicker({ projectId, onClose, onError }: Props) {
             onClick={() => pick(o.id)}
             disabled={busy !== null}
             className={
-              'group overflow-hidden rounded-lg border text-left transition ' +
+              'group overflow-hidden rounded-lg border text-start transition ' +
               (o.selected ? 'border-ink ring-2 ring-ink' : 'border-line hover:border-stone-400')
             }
           >
-            <div className="relative h-40 overflow-hidden bg-white">
+            <div dir="ltr" className="relative h-40 overflow-hidden bg-white">
               <iframe
                 title={o.label}
                 sandbox=""
@@ -60,7 +62,7 @@ export function ThemePicker({ projectId, onClose, onError }: Props) {
             <div className="flex items-center justify-between border-t border-line px-3 py-2">
               <span className="text-sm font-medium">{o.label}</span>
               <span className="font-mono text-[11px] text-stone-500">
-                {busy === o.id ? 'applying' : o.selected ? 'current' : 'use'}
+                {busy === o.id ? t('applying') : o.selected ? t('current') : t('use')}
               </span>
             </div>
           </button>

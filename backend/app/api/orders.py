@@ -3,21 +3,24 @@ from __future__ import annotations
 import asyncio
 from html import escape
 import re
-import secrets
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
+from app.api.auth import require_owner
 from app.api.projects import get_session
+from app.config import settings
 from app.db.database import db_session
 from app.schemas import is_sensitive_field, looks_like_card_number
-from app.db.models import ProjectOrderKey, SiteOrder
+from app.db.models import SiteOrder
+from app.limits import client_ip, enforce
 
 router = APIRouter(tags=["orders"])
 
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
+CONFIRMATION_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
 
 
 def _color(query, name: str, fallback: str) -> str:
@@ -56,19 +59,13 @@ def _confirmation(order_id: int, payload: dict[str, str], query) -> str:
     )
 
 
-@router.get("/api/projects/{project_id}/orders")
-def list_orders(project_id: str, x_orders_token: str | None = Header(default=None)) -> list[dict]:
-    get_session(project_id)
+@router.get("/api/projects/{project_id}/orders", dependencies=[Depends(require_owner)])
+def list_orders(project_id: str, before: int | None = Query(default=None)) -> list[dict]:
     with db_session() as db:
-        key = db.get(ProjectOrderKey, project_id)
-        if key is None or x_orders_token is None or not secrets.compare_digest(key.token, x_orders_token):
-            raise HTTPException(403, "Orders access is not available in this browser.")
-        rows = db.scalars(
-            select(SiteOrder)
-            .where(SiteOrder.project_id == project_id)
-            .order_by(SiteOrder.id.desc())
-            .limit(100)
-        ).all()
+        query = select(SiteOrder).where(SiteOrder.project_id == project_id)
+        if before is not None:
+            query = query.where(SiteOrder.id < before)
+        rows = db.scalars(query.order_by(SiteOrder.id.desc()).limit(100)).all()
         return [
             {"id": row.id, "payload": row.payload, "created_at": row.created_at.isoformat()}
             for row in rows
@@ -78,6 +75,12 @@ def list_orders(project_id: str, x_orders_token: str | None = Header(default=Non
 @router.post("/api/public/orders/{project_id}")
 async def receive_site_order(project_id: str, request: Request) -> HTMLResponse:
     session = get_session(project_id)
+    if not await asyncio.to_thread(session.published):
+        raise HTTPException(404, "This site is not published.")
+    enforce(f"orders:{project_id}:{client_ip(request)}", settings.orders_per_minute, 60,
+            "Too many submissions. Please wait a minute and try again.")
+    enforce(f"orders-day:{project_id}", settings.orders_per_day, 86_400,
+            "This site cannot take more submissions today.")
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/x-www-form-urlencoded":
         raise HTTPException(415, "submit this form using the standard browser form")
     if int(request.headers.get("content-length", "0") or "0") > 16_000:
@@ -103,4 +106,5 @@ async def receive_site_order(project_id: str, request: Request) -> HTMLResponse:
         raise HTTPException(422, "please complete the form before submitting")
     order_id = await asyncio.to_thread(session.add_order, payload)
     await session.broadcast({"type": "orders.changed"})
-    return HTMLResponse(_confirmation(order_id, payload, request.query_params), status_code=201)
+    return HTMLResponse(_confirmation(order_id, payload, request.query_params), status_code=201,
+                        headers={"Content-Security-Policy": CONFIRMATION_POLICY, "X-Content-Type-Options": "nosniff"})

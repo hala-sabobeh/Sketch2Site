@@ -29,15 +29,34 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'data' / 'sketch2site.db').as_posix()}"
     sites_dir: Path = BACKEND_DIR / "data" / "sites"
+    uploads_dir: Path = BACKEND_DIR / "data" / "uploads"
+    max_image_bytes: int = 5_000_000
+    max_images_per_project: int = 100
+    images_per_hour: int = 60
 
     public_host: str = "localhost"
     public_port: int = 8000
+    public_scheme: str = "http"
+    frontend_dist: Path = BACKEND_DIR.parent / "frontend" / "dist"
 
     llm_timeout_s: float = 60.0
     llm_max_retries: int = 3
+    chat_timeout_s: float = 240.0
     ai_enabled: bool = True
     edit_pace_s: float = 0.35
     disable_reasoning: bool = True
+    debug_endpoints: bool = False
+
+    orders_per_minute: int = 10
+    orders_per_day: int = 2000
+    projects_per_hour: int = 30
+    chats_per_minute: int = 20
+    llm_calls_per_day: int = 2000
+    max_shapes: int = 1000
+    max_sessions: int = 200
+    max_versions_per_project: int = 50
+    llm_cache_rows: int = 2000
+    max_socket_message_bytes: int = 8_000_000
 
     frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

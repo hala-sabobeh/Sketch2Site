@@ -13,6 +13,7 @@ from app.llm.prompts import CHAT_SYSTEM, outline, page_summary
 from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML
 from app.pipeline.safe_css import clean_declarations
+from app.pipeline.widget_policy import widget_code_allowed
 from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, NodePatch, Overlay,
                          PageStyle, clean_style, is_sensitive_field)
 
@@ -144,13 +145,20 @@ def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:
 
 FALLBACKS = {
     "done": ("Done. The page is updated.", "تم، وتحدّثت الصفحة."),
-    "needs_photo": ("I can't use a photo without its link, so I left the image placeholder as it is. "
-                    "Send me an https link to the photo and I'll add it.",
-                    "ما بقدر أحط صورة بدون رابطها، فخليت مكان الصورة زي ما هو. ابعتلي رابط https للصورة وبضيفها."),
+    "needs_photo": ("I don't have that photo yet, so I left the image placeholder as it is. "
+                    "Use Add photo at the top of the app, or send me an https link, and I'll add it.",
+                    "لسا ما عندي هاي الصورة، فخليت مكان الصورة زي ما هو. استخدم زر إضافة صورة فوق، أو ابعتلي رابط https، وبضيفها."),
     "dropped": ("The connection dropped, but I applied what was finished.",
                 "انقطع الاتصال، بس طبّقت اللي خلص."),
     "failed": ("I could not apply that change to the page, so nothing changed. Please try describing it differently.",
                "ما قدرت أطبّق هاد التعديل، فما تغيّر شي. ممكن توصفه بطريقة تانية؟"),
+    "crashed": ("Something went wrong while I was working on that. Anything already on the page is saved. "
+                "Please try again.",
+                "صار خطأ وأنا بشتغل على طلبك. اللي ظهر بالصفحة محفوظ. جرّب مرة تانية."),
+    "slow_down": ("That's a lot of requests in a short time. Please wait a minute.",
+                  "طلبات كتير بوقت قصير. استنى دقيقة لو سمحت."),
+    "busy": ("I'm still working on your last request. Send this again when it finishes.",
+             "لسا بشتغل على طلبك السابق. ابعت هاد الطلب لما يخلص."),
     "partial": ("Note: {count} of these changes could not be applied.",
                 "ملاحظة: في {count} من هاي التعديلات ما انطبقت."),
 }
@@ -247,6 +255,9 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
         if input_type == "checkbox":
             node.props["checkbox"] = True
     if node_type in {"html", "widget"} and not node.html:
+        return None
+    if node_type == "widget" and not widget_code_allowed(node.html):
+        log.warning("refused widget code that reaches outside its sandbox")
         return None
     if node_type == "widget":
         node.css["height"] = _widget_height(spec.get("height"))
@@ -347,6 +358,8 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     ids.add(widget.id)
                     widgets.add(widget.id)
                     ok = True
+            elif kind == "html" and target in widgets and not widget_code_allowed(str(op.get("html"))):
+                log.warning("refused widget code that reaches outside its sandbox")
             elif kind == "html" and target in ids and target != "page" and isinstance(op.get("html"), str):
                 patch_for(target).html = op["html"][:MAX_HTML]
                 ok = True

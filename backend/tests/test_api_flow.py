@@ -1,11 +1,14 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.helpers import OwnerClient as TestClient
+
+from fastapi.testclient import TestClient as FastAPITestClient
 
 from app.config import settings
 from app.llm.client import LLMResult
 from app.main import app
+from tests.helpers import publish_site
 
 
 class FakeLLM:
@@ -138,6 +141,79 @@ def test_ai_disabled_still_live():
             assert recv_until(ws, "error")["code"] == "unknown_type"
 
 
+class CrashingLLM:
+    async def stream(self, task, messages, info, **kw):
+        raise RuntimeError("unexpected failure")
+        yield ""
+
+
+def test_unexpected_chat_failure_reports_an_error_instead_of_hanging(monkeypatch):
+    import app.realtime.ai_scheduler as sched
+    monkeypatch.setattr(sched, "llm", CrashingLLM())
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "chat.message", "text": "add a menu"})
+            assert recv_until(ws, "chat.reply")["error"] is True
+            assert recv_until(ws, "ai.status")["state"] == "error"
+
+
+class SlowLLM(FakeLLM):
+    async def stream(self, task, messages, info, **kw):
+        import asyncio
+        await asyncio.sleep(0.2)
+        async for delta in super().stream(task, messages, info, **kw):
+            yield delta
+
+
+def test_a_second_chat_message_waits_for_the_first(monkeypatch):
+    import app.realtime.ai_scheduler as sched
+    monkeypatch.setattr(sched, "llm", SlowLLM())
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "chat.message", "text": "first"})
+            ws.send_json({"type": "chat.message", "text": "second"})
+            assert recv_until(ws, "error")["code"] == "busy"
+
+
+def test_only_the_latest_tab_can_edit_and_it_can_be_taken_back():
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as first:
+            assert first.receive_json()["editing"] is True
+            with client.websocket_connect(f"/ws/projects/{pid}") as second:
+                assert second.receive_json()["editing"] is True
+                assert first.receive_json() == {"type": "editor.status", "active": False}
+
+                first.send_json({"type": "shapes.snapshot", "seq": 5, "shapes": []})
+                assert first.receive_json() == {"type": "editor.status", "active": False}
+
+                second.send_json({"type": "shapes.snapshot", "seq": 6, "shapes": SHAPES})
+                assert "Order" in recv_until(second, "preview.instant")["html"]
+                assert "Order" in recv_until(first, "preview.instant")["html"]
+
+                first.send_json({"type": "editor.claim"})
+                assert recv_until(first, "editor.status")["active"] is True
+                assert recv_until(second, "editor.status")["active"] is False
+            assert len(client.owner_tokens) == 1
+
+
+def test_a_reconnecting_tab_does_not_take_over():
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        token = client.owner_tokens[pid]
+        with client.websocket_connect(f"/ws/projects/{pid}") as active:
+            assert active.receive_json()["editing"] is True
+            with FastAPITestClient(app) as other, other.websocket_connect(f"/ws/projects/{pid}") as ws:
+                ws.send_json({"type": "auth", "token": token, "claim": False})
+                assert ws.receive_json()["editing"] is False
+
+
 def test_unknown_project_ws_closes():
     with TestClient(app) as client:
         with pytest.raises(Exception):
@@ -148,6 +224,7 @@ def test_unknown_project_ws_closes():
 def test_public_order_form_saves_submission_and_owner_token_protects_inbox():
     with TestClient(app) as client:
         project = client.post("/api/projects", json={"name": "Cafe"}).json()
+        publish_site(client, project["id"])
         pid = project["id"]
         response = client.post(
             f"/api/public/orders/{pid}",
@@ -157,10 +234,10 @@ def test_public_order_form_saves_submission_and_owner_token_protects_inbox():
         assert response.status_code == 201 and "Thank you!" in response.text
 
         assert client.get(f"/api/projects/{pid}").json().get("owner_token") is None
-        assert client.get(f"/api/projects/{pid}/orders").status_code == 403
+        assert client.get(f"/api/projects/{pid}/orders", headers={"X-Owner-Token": "wrong"}).status_code == 403
         inbox = client.get(
             f"/api/projects/{pid}/orders",
-            headers={"X-Orders-Token": project["owner_token"]},
+            headers={"X-Owner-Token": project["owner_token"]},
         )
         assert inbox.status_code == 200
         assert inbox.json()[0]["payload"] == {

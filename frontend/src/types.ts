@@ -1,3 +1,10 @@
+export interface ProjectSummary {
+  id: string
+  name: string
+  updated_at: string
+  url: string | null
+}
+
 export type AiState =
   | 'idle'
   | 'polishing'

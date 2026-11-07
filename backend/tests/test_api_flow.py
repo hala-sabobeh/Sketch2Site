@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.helpers import OwnerClient as TestClient
 
 from app.config import settings
 from app.llm.client import LLMResult
@@ -197,10 +197,10 @@ def test_public_order_form_saves_submission_and_owner_token_protects_inbox():
         assert response.status_code == 201 and "Thank you!" in response.text
 
         assert client.get(f"/api/projects/{pid}").json().get("owner_token") is None
-        assert client.get(f"/api/projects/{pid}/orders").status_code == 403
+        assert client.get(f"/api/projects/{pid}/orders", headers={"X-Owner-Token": "wrong"}).status_code == 403
         inbox = client.get(
             f"/api/projects/{pid}/orders",
-            headers={"X-Orders-Token": project["owner_token"]},
+            headers={"X-Owner-Token": project["owner_token"]},
         )
         assert inbox.status_code == 200
         assert inbox.json()[0]["payload"] == {

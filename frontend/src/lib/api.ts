@@ -1,4 +1,4 @@
-import type { PublishedSite, SiteOrder, ThemeOption, VersionInfo } from '../types'
+import type { ProjectSummary, PublishedSite, SiteOrder, ThemeOption, VersionInfo } from '../types'
 
 export class ApiError extends Error {
   constructor(
@@ -10,10 +10,84 @@ export class ApiError extends Error {
   }
 }
 
+export interface StoredProject {
+  id: string
+  token: string
+}
+
+const PROJECT_KEY = 'sketch2site.project'
+const PROJECTS_KEY = 'sketch2site.projects'
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function write(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+  }
+}
+
+export function storedProjects(): StoredProject[] {
+  let list: StoredProject[] = []
+  try {
+    const parsed = JSON.parse(read(PROJECTS_KEY) ?? '[]')
+    if (Array.isArray(parsed)) list = parsed.filter((item) => item && item.id && item.token)
+  } catch {
+  }
+  const legacyId = read(PROJECT_KEY)
+  const legacyToken = read(`${PROJECT_KEY}.orders-token`)
+  if (legacyId && legacyToken && !list.some((item) => item.id === legacyId)) list.push({ id: legacyId, token: legacyToken })
+  return list
+}
+
+export function rememberedProject(): string | null {
+  return read(PROJECT_KEY)
+}
+
+export function ownerToken(projectId: string): string {
+  return storedProjects().find((item) => item.id === projectId)?.token ?? ''
+}
+
+export function rememberProject(id: string, token?: string) {
+  write(PROJECT_KEY, id)
+  if (!token) return
+  const others = storedProjects().filter((item) => item.id !== id)
+  write(PROJECTS_KEY, JSON.stringify([{ id, token }, ...others]))
+}
+
+export function forgetProject(id: string) {
+  write(PROJECTS_KEY, JSON.stringify(storedProjects().filter((item) => item.id !== id)))
+  try {
+    if (read(`${PROJECT_KEY}.orders-token`) && read(PROJECT_KEY) === id) localStorage.removeItem(`${PROJECT_KEY}.orders-token`)
+    if (read(PROJECT_KEY) === id) localStorage.removeItem(PROJECT_KEY)
+  } catch {
+  }
+}
+
+export function privateLink(id: string): string {
+  return `${window.location.origin}/#project=${encodeURIComponent(id)}&key=${encodeURIComponent(ownerToken(id))}`
+}
+
+export function claimPrivateLink(): string | null {
+  const params = new URLSearchParams(window.location.hash.slice(1))
+  const id = params.get('project')
+  const key = params.get('key')
+  if (!id || !key) return null
+  rememberProject(id, key)
+  window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  return id
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
     ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
   })
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`
@@ -27,50 +101,35 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
-const post = <T>(path: string, body?: unknown) =>
-  request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+const owned = <T>(id: string, path: string, method = 'GET', body?: unknown) =>
+  request<T>(`/api/projects/${id}${path}`, {
+    method,
+    headers: { 'X-Owner-Token': ownerToken(id) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
 
 export const api = {
   createProject: (name = 'Untitled site') =>
-    post<{ id: string; name: string; owner_token: string }>('/api/projects', { name }),
-  getProject: (id: string) => request<{ id: string; name: string }>(`/api/projects/${id}`),
-  versions: (id: string) => request<VersionInfo[]>(`/api/projects/${id}/versions`),
-  saveVersion: (id: string, label: string) => post<VersionInfo>(`/api/projects/${id}/versions`, { label }),
-  restore: (id: string, versionId: number) => post<VersionInfo>(`/api/projects/${id}/versions/${versionId}/restore`),
-  undo: (id: string) => post<VersionInfo>(`/api/projects/${id}/undo`),
-  themes: (id: string) => request<ThemeOption[]>(`/api/projects/${id}/themes`),
-  orders: (id: string, token: string | null) => {
-    if (!token) throw new ApiError('Orders access is not available in this browser.', 403)
-    return request<SiteOrder[]>(`/api/projects/${id}/orders`, { headers: { 'X-Orders-Token': token } })
-  },
-  selectTheme: (id: string, themeId: string) => post<VersionInfo>(`/api/projects/${id}/theme`, { theme_id: themeId }),
-  approve: (id: string) => post<VersionInfo>(`/api/projects/${id}/approve`),
-  publish: (id: string, siteName: string) => post<PublishedSite>(`/api/projects/${id}/publish`, { site_name: siteName }),
-  unpublish: (id: string) => request<{ ok: boolean }>(`/api/projects/${id}/publish`, { method: 'DELETE' }),
-}
-
-const PROJECT_KEY = 'sketch2site.project'
-
-export function rememberedProject(): string | null {
-  try {
-    return localStorage.getItem(PROJECT_KEY)
-  } catch {
-    return null
-  }
-}
-
-export function rememberedProjectToken(): string | null {
-  try {
-    return localStorage.getItem(`${PROJECT_KEY}.orders-token`)
-  } catch {
-    return null
-  }
-}
-
-export function rememberProject(id: string, ownerToken?: string) {
-  try {
-    localStorage.setItem(PROJECT_KEY, id)
-    if (ownerToken) localStorage.setItem(`${PROJECT_KEY}.orders-token`, ownerToken)
-  } catch {
-  }
+    request<{ id: string; name: string; owner_token: string }>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  summaries: () =>
+    request<ProjectSummary[]>('/api/projects/summaries', {
+      method: 'POST',
+      body: JSON.stringify({ projects: storedProjects() }),
+    }),
+  getProject: (id: string) => owned<{ id: string; name: string }>(id, ''),
+  renameProject: (id: string, name: string) => owned<{ id: string; name: string }>(id, '', 'PATCH', { name }),
+  deleteProject: (id: string) => owned<{ ok: boolean }>(id, '', 'DELETE'),
+  versions: (id: string) => owned<VersionInfo[]>(id, '/versions'),
+  saveVersion: (id: string, label: string) => owned<VersionInfo>(id, '/versions', 'POST', { label }),
+  restore: (id: string, versionId: number) => owned<VersionInfo>(id, `/versions/${versionId}/restore`, 'POST'),
+  undo: (id: string) => owned<VersionInfo>(id, '/undo', 'POST'),
+  themes: (id: string) => owned<ThemeOption[]>(id, '/themes'),
+  orders: (id: string) => owned<SiteOrder[]>(id, '/orders'),
+  selectTheme: (id: string, themeId: string) => owned<VersionInfo>(id, '/theme', 'POST', { theme_id: themeId }),
+  approve: (id: string) => owned<VersionInfo>(id, '/approve', 'POST'),
+  publish: (id: string, siteName: string) => owned<PublishedSite>(id, '/publish', 'POST', { site_name: siteName }),
+  unpublish: (id: string) => owned<{ ok: boolean }>(id, '/publish', 'DELETE'),
 }

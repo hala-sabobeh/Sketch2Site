@@ -1,6 +1,6 @@
 import json
 
-from fastapi.testclient import TestClient
+from tests.helpers import OwnerClient as TestClient
 
 from app.main import app
 from app.pipeline.ai_enrich import validate_additions, validate_patches
@@ -268,7 +268,7 @@ def test_card_numbers_and_passwords_are_not_stored_from_submissions():
         )
         assert response.status_code == 201
         orders = client.get(f"/api/projects/{project['id']}/orders",
-                            headers={"x-orders-token": project["owner_token"]}).json()
+                            headers={"x-owner-token": project["owner_token"]}).json()
     assert orders[0]["payload"] == {"name": "Sam", "phone": "0599123456"}
 
 

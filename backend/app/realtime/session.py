@@ -81,6 +81,14 @@ class ProjectSession:
             self.sockets.discard(ws)
 
 
+    async def close_sockets(self, code: int) -> None:
+        for ws in list(self.sockets):
+            try:
+                await ws.close(code=code)
+            except Exception:  # noqa: BLE001
+                pass
+        self.sockets.clear()
+
     def apply_shapes(self, *, snapshot: list[Shape] | None = None, added: list[Shape] = (),
                      updated: list[Shape] = (), removed: list[str] = (), seq: int = 0) -> float:
         started = time.perf_counter()

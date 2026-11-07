@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ownerToken } from '../lib/api'
 import type { AiState, ChatMsg, PublishedSite } from '../types'
 
 export type ConnState = 'connecting' | 'open' | 'closed'
+
+const NO_RETRY_CODES = new Set([4401, 4403, 4404])
 
 export interface CanvasHandlers {
   onSessionState: (doc: unknown | null) => void
@@ -132,6 +135,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
       wsRef.current = ws
       ws.onopen = () => {
         retry = 0
+        ws.send(JSON.stringify({ type: 'auth', token: ownerToken(projectId) }))
         setConn('open')
       }
       ws.onmessage = (ev) => {
@@ -141,10 +145,16 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           console.warn('bad message', err)
         }
       }
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (wsRef.current === ws) wsRef.current = null
         if (closedByUs) return
         setConn('closed')
+        if (NO_RETRY_CODES.has(event.code)) {
+          window.dispatchEvent(new CustomEvent('sketch2site:toast', {
+            detail: 'This browser no longer has access to this site. Open another one from Sites.',
+          }))
+          return
+        }
         const delay = Math.min(1000 * 2 ** retry, 10000)
         retry += 1
         timer = window.setTimeout(connect, delay)

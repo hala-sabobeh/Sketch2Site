@@ -213,6 +213,19 @@ class CreateProject(BaseModel):
     name: str = "Untitled site"
 
 
+class RenameProject(BaseModel):
+    name: str
+
+
+class OwnedProject(BaseModel):
+    id: str
+    token: str
+
+
+class ProjectSummaries(BaseModel):
+    projects: list[OwnedProject] = Field(default_factory=list)
+
+
 class SelectTheme(BaseModel):
     theme_id: str
 

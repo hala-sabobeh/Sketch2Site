@@ -3,14 +3,15 @@ import { Canvas } from './components/Canvas'
 import { Chat } from './components/Chat'
 import { OrdersDialog } from './components/OrdersDialog'
 import { Preview } from './components/Preview'
+import { ProjectsDialog } from './components/ProjectsDialog'
 import { PublishDialog } from './components/PublishDialog'
 import { StatusBadge } from './components/StatusBadge'
 import { ThemePicker } from './components/ThemePicker'
 import { VersionHistory } from './components/VersionHistory'
 import { useProjectSocket } from './hooks/useProjectSocket'
-import { ApiError, api, rememberedProject, rememberProject } from './lib/api'
+import { ApiError, api, claimPrivateLink, forgetProject, rememberedProject, rememberProject, storedProjects } from './lib/api'
 
-type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders'
+type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders' | 'projects'
 
 async function logoDataUrl(file: File): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
@@ -41,13 +42,16 @@ async function logoDataUrl(file: File): Promise<string> {
 }
 
 async function openProject(): Promise<string> {
-  const saved = rememberedProject()
-  if (saved) {
+  const claimed = claimPrivateLink()
+  const candidates = [claimed, rememberedProject(), ...storedProjects().map((item) => item.id)]
+  for (const id of new Set(candidates.filter((item): item is string => Boolean(item)))) {
     try {
-      await api.getProject(saved)
-      return saved
+      await api.getProject(id)
+      rememberProject(id)
+      return id
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 404) throw error
+      if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 403)) throw error
+      forgetProject(id)
     }
   }
   const created = await api.createProject()
@@ -93,6 +97,19 @@ export default function App() {
     } catch (e) {
       notify((e as Error).message)
     }
+  }
+
+  const switchProject = (id: string) => {
+    rememberProject(id)
+    setPanel('none')
+    setProjectId(id)
+  }
+
+  const afterDelete = (id: string) => {
+    if (id !== projectId) return
+    setPanel('none')
+    projectInitialization.current = openProject()
+    projectInitialization.current.then(setProjectId).catch((e) => setBootError(e.message))
   }
 
   const undo = async () => {
@@ -167,7 +184,7 @@ export default function App() {
               event.target.value = ''
             }}
           />
-          <button className="btn" onClick={newProject}>New</button>
+          <button className="btn" onClick={() => setPanel(panel === 'projects' ? 'none' : 'projects')}>Sites</button>
           <button className="btn" onClick={undo} disabled={!projectId} title="Go back to the previous saved version">Undo change</button>
           <button className="btn" onClick={() => setPanel(panel === 'history' ? 'none' : 'history')}>History</button>
           <button className="btn" onClick={() => setPanel(panel === 'orders' ? 'none' : 'orders')} disabled={!projectId}>
@@ -243,6 +260,16 @@ export default function App() {
             socket.setPublished(site)
             if (site) notify(`Live at ${site.url}`)
           }}
+          onClose={() => setPanel('none')}
+        />
+      )}
+      {panel === 'projects' && (
+        <ProjectsDialog
+          currentId={projectId}
+          onOpen={switchProject}
+          onCreate={newProject}
+          onDeleted={afterDelete}
+          onNotify={notify}
           onClose={() => setPanel('none')}
         />
       )}

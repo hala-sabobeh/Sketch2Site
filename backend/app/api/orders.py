@@ -3,17 +3,17 @@ from __future__ import annotations
 import asyncio
 from html import escape
 import re
-import secrets
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
+from app.api.auth import require_owner
 from app.api.projects import get_session
 from app.db.database import db_session
 from app.schemas import is_sensitive_field, looks_like_card_number
-from app.db.models import ProjectOrderKey, SiteOrder
+from app.db.models import SiteOrder
 
 router = APIRouter(tags=["orders"])
 
@@ -56,13 +56,9 @@ def _confirmation(order_id: int, payload: dict[str, str], query) -> str:
     )
 
 
-@router.get("/api/projects/{project_id}/orders")
-def list_orders(project_id: str, x_orders_token: str | None = Header(default=None)) -> list[dict]:
-    get_session(project_id)
+@router.get("/api/projects/{project_id}/orders", dependencies=[Depends(require_owner)])
+def list_orders(project_id: str) -> list[dict]:
     with db_session() as db:
-        key = db.get(ProjectOrderKey, project_id)
-        if key is None or x_orders_token is None or not secrets.compare_digest(key.token, x_orders_token):
-            raise HTTPException(403, "Orders access is not available in this browser.")
         rows = db.scalars(
             select(SiteOrder)
             .where(SiteOrder.project_id == project_id)

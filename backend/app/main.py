@@ -31,7 +31,14 @@ async def lifespan(_: FastAPI):
     await llm.aclose()
 
 
-app = FastAPI(title="Sketch2Site", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Sketch2Site",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.debug_endpoints else None,
+    redoc_url="/redoc" if settings.debug_endpoints else None,
+    openapi_url="/openapi.json" if settings.debug_endpoints else None,
+)
 
 app.add_middleware(
     CORSMiddleware,

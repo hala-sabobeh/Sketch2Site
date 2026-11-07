@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, rememberedProjectToken } from '../lib/api'
+import { api } from '../lib/api'
 import type { SiteOrder } from '../types'
 
 interface Props {
@@ -14,7 +14,7 @@ export function OrdersDialog({ projectId, tick, onClose }: Props) {
 
   useEffect(() => {
     let active = true
-    api.orders(projectId, rememberedProjectToken()).then((result) => {
+    api.orders(projectId).then((result) => {
       if (active) {
         setOrders(result)
         setError(null)

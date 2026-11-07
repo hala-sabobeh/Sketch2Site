@@ -8,6 +8,7 @@ import re
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
+from app.api.auth import owns_project
 from app.config import settings
 from app.pipeline import edit
 from app.publish.local import site_suffix
@@ -20,6 +21,7 @@ router = APIRouter()
 
 MAX_PNG_B64 = 4_000_000
 MAX_LOGO_BYTES = 256_000
+AUTH_TIMEOUT_S = 10.0
 
 
 def _logo_data_url(raw: object) -> str:
@@ -47,11 +49,18 @@ def _shapes(raw) -> list[Shape]:
 
 @router.websocket("/ws/projects/{project_id}")
 async def project_socket(ws: WebSocket, project_id: str) -> None:
+    origin = ws.headers.get("origin")
+    if origin and origin not in settings.frontend_origins:
+        await ws.close(code=4403)
+        return
     session = manager.get(project_id)
     if session is None:
         await ws.close(code=4404)
         return
     await ws.accept()
+    if not await _authenticated(ws, project_id):
+        await ws.close(code=4401)
+        return
     session.sockets.add(ws)
     try:
         history = await asyncio.to_thread(session.history)
@@ -76,6 +85,16 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
         log.exception("websocket error: %s", exc)
     finally:
         session.sockets.discard(ws)
+
+
+async def _authenticated(ws: WebSocket, project_id: str) -> bool:
+    try:
+        first = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
+    except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+        return False
+    if not isinstance(first, dict) or first.get("type") != "auth":
+        return False
+    return await asyncio.to_thread(owns_project, project_id, first.get("token"))
 
 
 async def _handle(session, ws: WebSocket, msg: dict) -> None:

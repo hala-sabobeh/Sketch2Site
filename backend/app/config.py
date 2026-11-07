@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     ai_enabled: bool = True
     edit_pace_s: float = 0.35
     disable_reasoning: bool = True
+    debug_endpoints: bool = False
 
     frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

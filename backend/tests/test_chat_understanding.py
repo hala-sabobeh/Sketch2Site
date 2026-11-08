@@ -314,7 +314,9 @@ def test_reply_language_follows_the_latest_message():
     english = build_messages(page(), PageStyle(), "clean", [], "add a dark mode button")[-1]["content"]
     assert "Reply language: Arabic" in arabic
     assert "Reply language: Arabic" in arabizi
-    assert "Reply language: the same language" in english
+    assert "Reply language: English" in english
+    french = build_messages(page(), PageStyle(), "clean", [], "ajoute un menu à la page")[-1]["content"]
+    assert "Reply language: the same language" in french
     assert fallback_text("done", "غير اللون").startswith("تم")
     assert fallback_text("done", "change it").startswith("Done")
 

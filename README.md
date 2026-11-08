@@ -199,6 +199,18 @@ npm test
 
 GitHub Actions runs these, the production build and the Docker build on every push.
 
+### Chat quality check
+
+`backend/evals/chat_cases.json` holds about 50 chat requests: page edits, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages and follow-ups, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
+
+```powershell
+cd backend
+python -m evals.run_chat_eval --out eval-results.json
+python -m evals.run_chat_eval --only answer-
+```
+
+It uses the key in `backend/.env`, so it spends model calls: one per case, plus one for each follow-up step. Model replies vary, so compare scores across runs rather than expecting every case to pass every time.
+
 ### Run with Docker
 
 ```powershell

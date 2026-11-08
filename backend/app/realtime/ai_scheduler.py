@@ -11,6 +11,7 @@ from app.pipeline.tree_diff import changed_sections, diff_trees
 from app.realtime.session import ProjectSession, manager
 
 log = logging.getLogger("sketch2site.ai")
+DRAFT_INTERVAL_S = 0.12
 
 
 def _focus_ids(session: ProjectSession) -> set[str]:
@@ -164,8 +165,14 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
     try:
         extractor = edit.EditStream()
         buffer = ""
+        shown_draft = ""
+        last_draft_at = 0.0
         async for delta in llm.stream("chat", messages, info, max_tokens=12000, json_mode=False):
             buffer += delta
+            draft = edit.partial_reply(buffer)
+            if draft and draft != shown_draft and time.monotonic() - last_draft_at >= DRAFT_INTERVAL_S:
+                shown_draft, last_draft_at = draft, time.monotonic()
+                await session.broadcast({"type": "chat.delta", "text": draft})
             ops = extractor.feed(buffer)
             if ops:
                 received += len(ops)

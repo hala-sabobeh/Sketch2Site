@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../lib/i18n'
+import { RichText } from './RichText'
 import type { AiState, ChatMsg } from '../types'
 
 const ARABIC_SUGGESTIONS = [
@@ -18,6 +19,7 @@ const SUGGESTIONS = [
 
 interface Props {
   messages: ChatMsg[]
+  draftReply?: string | null
   aiState: AiState
   aiAvailable: boolean
   onSend: (text: string) => boolean
@@ -25,7 +27,7 @@ interface Props {
   draftAddition?: { text: string; id: number } | null
 }
 
-export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false, draftAddition = null }: Props) {
+export function Chat({ messages, draftReply = null, aiState, aiAvailable, onSend, readOnly = false, draftAddition = null }: Props) {
   const { t, lang } = useI18n()
   const [text, setText] = useState('')
   const [sendError, setSendError] = useState<string | null>(null)
@@ -49,7 +51,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false,
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
-  }, [messages.length, thinking])
+  }, [messages.length, thinking, draftReply])
   useEffect(() => {
     const el = inputRef.current
     if (!el) return
@@ -107,7 +109,7 @@ export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false,
                       : 'border border-line bg-white text-ink')
                 }
               >
-                {m.text}
+                {m.role === 'assistant' ? <RichText text={m.text} /> : m.text}
               </div>
               {m.role === 'assistant' && m.suggestions && m.suggestions.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -127,7 +129,14 @@ export function Chat({ messages, aiState, aiAvailable, onSend, readOnly = false,
             </div>
           </div>
         ))}
-        {thinking && <div className="font-mono text-xs text-stone-500">{t('Waiting for the AI model... {seconds}s', { seconds: waited })}</div>}
+        {thinking && draftReply && (
+          <div className="flex justify-start">
+            <div dir="auto" className="max-w-[85%] rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink">
+              <RichText text={draftReply} />
+            </div>
+          </div>
+        )}
+        {thinking && !draftReply && <div className="font-mono text-xs text-stone-500">{t('Waiting for the AI model... {seconds}s', { seconds: waited })}</div>}
       </div>
       <form
         className="flex items-end gap-2 border-t border-line bg-white px-3 py-2"

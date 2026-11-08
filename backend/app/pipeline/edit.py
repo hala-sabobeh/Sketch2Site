@@ -26,13 +26,15 @@ DEFAULT_WIDGET_HEIGHT = 420
 LIVE_CODE_RE = re.compile(r"<script\b|\son[a-z]+\s*=", re.IGNORECASE)
 WIDGET_BOX_PROPERTIES = {"height", "min-height", "max-height", "width", "max-width"}
 HISTORY_LIMIT = 40
-HISTORY_CHARS = 1500
+HISTORY_CHARS = 4000
 ARABIZI_WORDS = {
     "bdi", "biddi", "baddi", "badi", "bdy", "bde", "bidi", "ykon", "ykoon", "yekon", "khali", "khalli", "5ali",
     "khaleh", "ghayer", "ghayyer", "3'ayer", "3ayez", "3ayz", "mesh", "msh", "kaman", "kteer", "shway", "shwai",
     "halla", "hala2", "akbar", "as8ar", "asghar", "loono", "lono", "ahmar", "azra2",
     "sheel", "shil", "dayef", "deef", "7ot", "7ott", "3ashan", "3shan", "shu", "shou", "eshi", "ishi",
 }
+REPLY_START_RE = re.compile(r'"reply"\s*:\s*"')
+JSON_ESCAPES = {"n": "\n", "t": "\t", "r": "", "b": "", "f": "", '"': '"', "\\": "\\", "/": "/"}
 REPLY_RE = re.compile(r'"reply"\s*:\s*"(.*?)"\s*,\s*"is_question"\s*:\s*(true|false)', re.DOTALL)
 TRUSTED_IMAGE_PREFIX = "https://i.ytimg.com/"
 IMG_TAG_RE = re.compile(r'<img\b[^>]*?\bsrc\s*=\s*["\']?(https?://[^"\'\s>]+)[^>]*>', re.IGNORECASE)
@@ -77,15 +79,56 @@ def speaks_arabic(text: str) -> bool:
 def reply_language(message: str) -> str:
     if speaks_arabic(message):
         return "Arabic, in Arabic script"
+    letters = [ch for ch in message if ch.isalpha()]
+    if letters and all(ch.isascii() for ch in letters):
+        return ("English, unless the latest message is clearly written in another language that uses Latin letters, "
+                "then that language")
     return "the same language as the user's latest message, even if earlier messages used another language"
+
+
+def _decode_json_text(body: str) -> str:
+    try:
+        return json.loads(f'"{body}"')
+    except ValueError:
+        return body.replace('\\"', '"').replace("\\n", "\n")
 
 
 def recover_reply(raw_text: str) -> tuple[str, bool]:
     match = REPLY_RE.search(raw_text)
     if match is None:
         return "", False
-    reply = match.group(1).replace('\\"', '"').replace("\\n", " ").strip()
-    return reply, match.group(2) == "true"
+    return _decode_json_text(match.group(1)).strip(), match.group(2) == "true"
+
+
+def partial_reply(text: str) -> str | None:
+    start = REPLY_START_RE.search(text)
+    if start is None:
+        return None
+    out: list[str] = []
+    i, n = start.end(), len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            break
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        if i + 1 >= n:
+            break
+        code = text[i + 1]
+        if code == "u":
+            if i + 6 > n:
+                break
+            try:
+                out.append(chr(int(text[i + 2:i + 6], 16)))
+            except ValueError:
+                pass
+            i += 6
+            continue
+        out.append(JSON_ESCAPES.get(code, code))
+        i += 2
+    return "".join(out)
 
 
 def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:

@@ -21,6 +21,7 @@ export interface ProjectSocket {
   aiMessage: string | null
   aiAvailable: boolean
   messages: ChatMsg[]
+  draftReply: string | null
   published: PublishedSite | null
   instantMs: number | null
   themeId: string
@@ -52,6 +53,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [aiMessage, setAiMessage] = useState<string | null>(null)
   const [aiAvailable, setAiAvailable] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
+  const [draftReply, setDraftReply] = useState<string | null>(null)
   const [published, setPublished] = useState<PublishedSite | null>(null)
   const [instantMs, setInstantMs] = useState<number | null>(null)
   const [themeId, setThemeId] = useState('clean')
@@ -104,7 +106,11 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           setAiState(msg.state)
           setAiMessage(msg.message ?? null)
           break
+        case 'chat.delta':
+          if (typeof msg.text === 'string') setDraftReply(msg.text)
+          break
         case 'chat.reply':
+          setDraftReply(null)
           setMessages((m) => [...m, {
             role: 'assistant',
             text: msg.text,
@@ -223,6 +229,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     aiMessage,
     aiAvailable,
     messages,
+    draftReply,
     published,
     instantMs,
     themeId,

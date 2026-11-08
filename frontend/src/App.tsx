@@ -339,7 +339,7 @@ export default function App() {
       </main>
 
       <footer className="h-44 shrink-0 lg:h-56 border-t border-line bg-stone-50">
-        <Chat messages={socket.messages} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} draftAddition={draftAddition} />
+        <Chat messages={socket.messages} draftReply={socket.draftReply} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} draftAddition={draftAddition} />
       </footer>
 
       {panel === 'publish' && projectId && (

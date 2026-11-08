@@ -47,6 +47,8 @@ class StreamInfo:
 
 
 CALL_LOG: deque[dict[str, Any]] = deque(maxlen=200)
+JSON_RETRY_NOTE = ("Your last answer to this was not valid JSON. Write the complete JSON object again from the "
+                   "beginning, with every edit, and escape any double quote inside a string.")
 DAILY_WINDOW_S = 86_400.0
 
 
@@ -129,11 +131,10 @@ class LLMClient:
             data = parse_json(res.text)
         except LLMError:
             log.warning("invalid JSON from %s, asking again. Reply started with: %r", res.model, res.text[:200])
-            retry = messages + [
-                {"role": "assistant", "content": res.text[:4000]},
-                {"role": "user", "content": "That was not valid JSON. Reply again with ONLY the JSON object "
-                                            "in the format described, no other text."},
-            ]
+            retry = messages[:-1] + [{
+                **messages[-1],
+                "content": f"{messages[-1]['content']}\n\n{JSON_RETRY_NOTE}",
+            }]
             res = await self.complete(task, retry, temperature=0.1, max_tokens=max_tokens,
                                       use_cache=False, json_mode=True)
             data = parse_json(res.text)

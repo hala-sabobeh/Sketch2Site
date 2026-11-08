@@ -222,14 +222,14 @@ GOOD_REPLY = json.dumps({"reply": "Built the page.", "is_question": False, "edit
 
 
 class BrokenStreamLLM:
-    def __init__(self, retry_text=GOOD_REPLY, retry_error=None):
-        self.retry_text, self.retry_error = retry_text, retry_error
+    def __init__(self, retry_text=GOOD_REPLY, retry_error=None, broken=BROKEN_REPLY):
+        self.retry_text, self.retry_error, self.broken = retry_text, retry_error, broken
 
     async def stream(self, task, messages, info, **kw):
         info.model = "broken"
-        info.chunks.append(BROKEN_REPLY)
-        info.text = BROKEN_REPLY
-        yield BROKEN_REPLY
+        info.chunks.append(self.broken)
+        info.text = self.broken
+        yield self.broken
 
     async def complete_json(self, task, messages, **kw):
         if self.retry_error:
@@ -262,6 +262,17 @@ def test_broken_reply_that_cannot_be_retried_says_it_is_incomplete(monkeypatch):
     reply, html = run_turn(monkeypatch, BrokenStreamLLM(retry_error=LLMError("network", "down")))
     assert "only part" in reply["text"] and "Built it" not in reply["text"]
     assert "<title>Partial</title>" in html
+
+
+def test_a_shorter_second_reply_does_not_replace_a_longer_partial_page(monkeypatch):
+    broken = ('{"reply": "Built it.", "edits": [{"op": "title", "text": "Partial"}, '
+              '{"op": "add", "node": {"type": "heading", "text": "Menu"}}, '
+              '{"op": "add", "node": {"type": "heading", "text": "Hours"}}, {"op": "add", "node": {"type": "head')
+    footer_only = json.dumps({"reply": "Built the page.", "edits": [
+        {"op": "add", "node": {"type": "footer", "children": [{"type": "paragraph", "text": "Only footer"}]}}]})
+    reply, html = run_turn(monkeypatch, BrokenStreamLLM(retry_text=footer_only, broken=broken))
+    assert "only part" in reply["text"]
+    assert "Menu" in html and "Hours" in html and "Only footer" not in html
 
 
 def test_uploaded_photo_reaches_the_page_even_if_the_model_forgets_it(monkeypatch):

@@ -38,6 +38,23 @@ def test_retry_on_429_then_success(monkeypatch):
     assert res.json() == {"ok": True} and res.model == "m1" and len(calls) == 2
 
 
+def test_invalid_json_is_requested_again_from_the_start(monkeypatch):
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        content = '{"reply": "half' if len(bodies) == 1 else '{"reply": "whole", "edits": []}'
+        return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": content}}]})
+
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "build it"}]
+    data, _ = asyncio.run(_client(handler).complete_json("chat", messages, use_cache=False))
+    retry = bodies[1]["messages"]
+    assert data == {"reply": "whole", "edits": []}
+    assert [m["role"] for m in retry] == ["system", "user"]
+    assert retry[-1]["content"].startswith("build it") and "from the beginning" in retry[-1]["content"]
+    assert all("half" not in m["content"] for m in retry)
+
+
 def test_invalid_model_is_dropped(monkeypatch):
     import app.config as mod
     monkeypatch.setitem(mod.MODELS, "chat", ["bad/model:free", "openrouter/free"])

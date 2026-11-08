@@ -204,7 +204,9 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
         if result.edits:
             received = len(result.edits)
             await apply(result.edits)
-        if partial is not None and not applied:
+        if partial is not None and applied < partial[1]:
+            log.warning("second reply applied %s edits, fewer than the %s from the broken one; keeping those",
+                        applied, partial[1])
             async with session.lock:
                 session.user_overlay, applied, received = partial
             await session.broadcast(session.preview_payload("preview.ai"))

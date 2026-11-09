@@ -56,6 +56,9 @@ a{color:inherit}
 .col{display:flex;flex-direction:column;gap:calc(var(--space)*0.6)}
 .row{display:flex;flex-direction:row;gap:var(--space);align-items:stretch}
 .row>*{min-width:0}
+.row:not(.navbar){flex-wrap:wrap}
+.row>.section,.row>.card,.row>.group,.row>.form,.row>.footer{flex:1 1 220px;min-width:min(220px,100%)}
+.row>.custom,.row>.widget{flex:1 1 320px;min-width:min(320px,100%)}
 .row>.btn,.row>.link,.row>.logo,.row>.check{align-self:center}
 .col>.btn{align-self:flex-start}
 .group.col{justify-content:center}

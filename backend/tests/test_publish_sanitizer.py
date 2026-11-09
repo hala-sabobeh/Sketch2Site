@@ -40,3 +40,10 @@ def test_english_pages_stay_left_to_right():
 def test_css_inside_custom_html_does_not_decide_the_direction():
     html = "<style>.a{color:red;background:blue;border:none}</style><p>قهوة</p>"
     assert 'dir="rtl"' in _document(type="html", html=html)
+
+
+def test_sections_in_a_row_wrap_instead_of_being_squeezed():
+    from app.pipeline.layout_to_html import BASE_CSS
+    assert ".row:not(.navbar){flex-wrap:wrap}" in BASE_CSS
+    assert ".row>.custom,.row>.widget{flex:1 1 320px;min-width:min(320px,100%)}" in BASE_CSS
+    assert ".row>.section,.row>.card" in BASE_CSS

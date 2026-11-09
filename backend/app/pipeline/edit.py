@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 import logging
 import re
 import uuid
@@ -40,6 +41,8 @@ TRUSTED_IMAGE_PREFIX = "https://i.ytimg.com/"
 IMG_TAG_RE = re.compile(r'<img\b[^>]*?\bsrc\s*=\s*["\']?(https?://[^"\'\s>]+)[^>]*>', re.IGNORECASE)
 CSS_URL_RE = re.compile(r'url\(\s*["\']?(https?://[^"\')\s]+)', re.IGNORECASE)
 UPLOADED_PHOTO_RE = re.compile(r"/api/public/images/[\w-]+/[0-9a-f]{32}\.(?:png|jpg|webp|gif)")
+ATTACHMENT_PREFIX = "[image] "
+IMAGE_ONLY_MESSAGE = "(The user sent the attached images without a message.)"
 TEXT_KEYS = ("text", "content", "label", "title", "value")
 IMAGE_SOURCE_KEYS = ("src", "url", "image", "text")
 IMAGE_ADDRESS_RE = re.compile(r"^(https://|http://|/api/public/images/)\S+$", re.IGNORECASE)
@@ -80,7 +83,7 @@ def reply_language(message: str) -> str:
     if speaks_arabic(message):
         return "Arabic, in Arabic script"
     letters = [ch for ch in message if ch.isalpha()]
-    if letters and all(ch.isascii() for ch in letters):
+    if letters and all(unicodedata.name(ch, "").startswith("LATIN") for ch in letters):
         return ("English, unless the latest message is clearly written in another language that uses Latin letters, "
                 "then that language")
     return "the same language as the user's latest message, even if earlier messages used another language"
@@ -226,25 +229,36 @@ def fallback_text(kind: str, message: str, **values: object) -> str:
     return (arabic if speaks_arabic(message) else english).format(**values)
 
 
+def with_attachments(text: str, addresses: list[str] | tuple[str, ...]) -> str:
+    return "\n".join([*([text] if text else []), *(f"{ATTACHMENT_PREFIX}{a}" for a in addresses)])
+
+
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
-                   message: str) -> list[dict]:
+                   message: str, images: list[str] | None = None,
+                   attached: list[str] | tuple[str, ...] = ()) -> list[dict]:
     msgs: list[dict] = [{"role": "system", "content": CHAT_SYSTEM}]
     for m in history[-HISTORY_LIMIT:]:
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
                      "content": m["text"][:HISTORY_CHARS]})
-    msgs.append({
-        "role": "user",
-        "content": f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
-                   f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\nUser: {message}",
-    })
+    request = (f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
+               f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\n"
+               f"User: {message or IMAGE_ONLY_MESSAGE}")
+    if attached:
+        request += "\nAttached images, in order, with their addresses: " + ", ".join(attached)
+    content: str | list[dict] = request
+    if images:
+        content = [{"type": "text", "text": request},
+                   *({"type": "image_url", "image_url": {"url": url}} for url in images)]
+    msgs.append({"role": "user", "content": content})
     return msgs
 
 
 async def run_chat(client: LLMClient, tree: LayoutNode, page: PageStyle, theme_id: str,
-                   history: list[dict], message: str) -> ChatResult:
-    messages = build_messages(tree, page, theme_id, history, message)
+                   history: list[dict], message: str, images: list[str] | None = None,
+                   attached: list[str] | tuple[str, ...] = ()) -> ChatResult:
+    messages = build_messages(tree, page, theme_id, history, message, images, attached)
     try:
-        raw, res = await client.complete_json("chat", messages, temperature=0.3, max_tokens=8000,
+        raw, res = await client.complete_json("chat_vision" if images else "chat", messages, temperature=0.3, max_tokens=8000,
                                               use_cache=False)
     except LLMError as exc:
         if exc.code == "bad_json":
@@ -420,6 +434,23 @@ def _move(user: Overlay, target: str, op: dict, ids: set[str]) -> bool:
     return False
 
 
+ID_PREFIXES = ("u:", "shape:", "grp:")
+
+
+def _resolve_ids(op: dict, ids: set[str]) -> dict:
+    fixed = None
+    for key in ("target", "after", "inside"):
+        value = op.get(key)
+        if not isinstance(value, str) or value in ids or value == "page":
+            continue
+        bare = value.strip().strip("[]").strip()
+        match = bare if bare in ids else next((p + bare for p in ID_PREFIXES if p + bare in ids), None)
+        if match:
+            fixed = fixed or dict(op)
+            fixed[key] = match
+    return fixed or op
+
+
 def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResult:
     result = ApplyResult()
     ids = {n.id for n in tree.walk()}
@@ -431,6 +462,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
         return user.nodes.setdefault(node_id, NodePatch())
 
     for op in edits:
+        op = _resolve_ids(op, ids)
         kind = op.get("op")
         target = op.get("target")
         ok = False

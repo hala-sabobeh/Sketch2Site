@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.api.auth import owns_project
+from app.api.images import belongs_to
 from app.config import settings
 from app.limits import limiter
 from app.pipeline import edit
@@ -45,6 +46,16 @@ def _logo_data_url(raw: object) -> str:
     if not signatures[match.group(1)]:
         raise ValueError("image content does not match its file type")
     return raw
+
+
+def _chat_images(project_id: str, raw: object) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > settings.max_chat_images:
+        raise ValueError(f"Send up to {settings.max_chat_images} images at a time.")
+    if not all(isinstance(address, str) and belongs_to(project_id, address) for address in raw):
+        raise ValueError("An attached image was not found for this site.")
+    return list(dict.fromkeys(raw))
 
 
 def _shapes(raw) -> list[Shape]:
@@ -160,13 +171,16 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
 
         elif kind == "chat.message":
             text = str(msg.get("text", "")).strip()[:2000]
-            if text and session.chat_tasks:
+            images = _chat_images(session.project_id, msg.get("images"))
+            if not text and not images:
+                return
+            if session.chat_tasks:
                 await ws.send_json({"type": "error", "code": "busy", "message": edit.fallback_text("busy", text)})
-            elif text and not limiter.allow(f"chat:{session.project_id}", settings.chats_per_minute, 60):
+            elif not limiter.allow(f"chat:{session.project_id}", settings.chats_per_minute, 60):
                 await ws.send_json({"type": "error", "code": "rate_limited",
                                     "message": edit.fallback_text("slow_down", text)})
-            elif text:
-                start_chat(session, text)
+            else:
+                start_chat(session, text, images)
 
         elif kind == "brand.logo":
             image = _logo_data_url(msg.get("image"))

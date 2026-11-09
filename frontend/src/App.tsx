@@ -10,6 +10,7 @@ import { ThemePicker } from './components/ThemePicker'
 import { VersionHistory } from './components/VersionHistory'
 import { useProjectSocket } from './hooks/useProjectSocket'
 import { useI18n } from './lib/i18n'
+import { shrinkImage } from './lib/images'
 import { ApiError, api, claimPrivateLink, forgetProject, rememberedProject, rememberProject, storedProjects } from './lib/api'
 
 type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders' | 'projects'
@@ -197,6 +198,11 @@ export default function App() {
     }
   }
 
+  const attachImage = async (file: File) => {
+    if (!projectId) throw new Error('Not connected to the backend. Reconnect and try again.')
+    return (await api.uploadImage(projectId, await shrinkImage(file))).url
+  }
+
   const uploadPhoto = async (file: File) => {
     if (!projectId) return
     try {
@@ -339,7 +345,7 @@ export default function App() {
       </main>
 
       <footer className="h-44 shrink-0 lg:h-56 border-t border-line bg-stone-50">
-        <Chat messages={socket.messages} draftReply={socket.draftReply} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} draftAddition={draftAddition} />
+        <Chat messages={socket.messages} draftReply={socket.draftReply} aiState={socket.aiState} aiAvailable={socket.aiAvailable} onSend={socket.sendChat} readOnly={!socket.editing} draftAddition={draftAddition} onAttach={attachImage} />
       </footer>
 
       {panel === 'publish' && projectId && (

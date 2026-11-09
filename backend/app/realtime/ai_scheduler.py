@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from app.api.images import image_data_url
 from app.config import settings
 from app.llm.client import LLMError, StreamInfo, llm, parse_json
 from app.pipeline import ai_enrich, edit
@@ -77,16 +78,16 @@ async def _run_enrich(session: ProjectSession, seq: int, focus: set[str]) -> Non
                              "changed": len(result.patches) + len(result.additions)})
 
 
-def start_chat(session: ProjectSession, text: str) -> None:
-    task = asyncio.create_task(_guarded_chat(session, text))
+def start_chat(session: ProjectSession, text: str, images: list[str] | tuple[str, ...] = ()) -> None:
+    task = asyncio.create_task(_guarded_chat(session, text, tuple(images)))
     session.chat_tasks.add(task)
     task.add_done_callback(session.chat_tasks.discard)
     task.add_done_callback(lambda _: manager.release_if_idle(session))
 
 
-async def _guarded_chat(session: ProjectSession, text: str) -> None:
+async def _guarded_chat(session: ProjectSession, text: str, images: tuple[str, ...] = ()) -> None:
     try:
-        await asyncio.wait_for(_run_chat(session, text), settings.chat_timeout_s)
+        await asyncio.wait_for(_run_chat(session, text, images), settings.chat_timeout_s)
     except asyncio.CancelledError:
         raise
     except Exception:  # noqa: BLE001
@@ -100,9 +101,10 @@ async def _guarded_chat(session: ProjectSession, text: str) -> None:
         await session.broadcast({"type": "ai.status", "state": "error", "seq": session.seq, "message": reply})
 
 
-async def _run_chat(session: ProjectSession, text: str) -> None:
+async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...] = ()) -> None:
     history = await asyncio.to_thread(session.history, edit.HISTORY_LIMIT)
-    await asyncio.to_thread(session.add_message, "user", text)
+    stored = edit.with_attachments(text, attached)
+    await asyncio.to_thread(session.add_message, "user", stored)
     if not settings.ai_available:
         reply = "AI is off. Add your OPENROUTER_API_KEY to backend/.env and restart the server."
         await asyncio.to_thread(session.add_message, "assistant", reply)
@@ -111,14 +113,16 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
 
     await session.broadcast({"type": "ai.status", "state": "thinking", "seq": session.seq})
     tree, page = session.composed()
-    messages = edit.build_messages(tree, page, session.theme_id, history, text)
+    images = [url for url in await asyncio.to_thread(lambda: [image_data_url(a) for a in attached]) if url]
+    task_name = "chat_vision" if images else "chat"
+    messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached)
     applied = 0
     received = 0
     skipped = 0
     widget_style_refused = 0
     undone = False
     photos_removed = 0
-    known_text = " ".join([text, *(m["text"] for m in history)])
+    known_text = " ".join([stored, *(m["text"] for m in history)])
 
     last_shown = 0.0
 
@@ -167,7 +171,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
         buffer = ""
         shown_draft = ""
         last_draft_at = 0.0
-        async for delta in llm.stream("chat", messages, info, max_tokens=12000, json_mode=False):
+        async for delta in llm.stream(task_name, messages, info, max_tokens=12000, json_mode=False):
             buffer += delta
             draft = edit.partial_reply(buffer)
             if draft and draft != shown_draft and time.monotonic() - last_draft_at >= DRAFT_INTERVAL_S:
@@ -197,7 +201,7 @@ async def _run_chat(session: ProjectSession, text: str) -> None:
             applied = received = 0
     if raw is None and received == 0:
         try:
-            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text)
+            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached)
         except LLMError as exc:
             if partial is not None:
                 result = edit.ChatResult(reply="")

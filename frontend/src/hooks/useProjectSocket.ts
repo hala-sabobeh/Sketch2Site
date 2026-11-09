@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ownerToken } from '../lib/api'
+import { withAttachments } from '../lib/images'
 import type { AiState, ChatMsg, PublishedSite } from '../types'
 
 export type ConnState = 'connecting' | 'open' | 'closed'
@@ -29,7 +30,7 @@ export interface ProjectSocket {
   versionsTick: number
   ordersTick: number
   send: (msg: Record<string, unknown>) => boolean
-  sendChat: (text: string) => boolean
+  sendChat: (text: string, images?: string[]) => boolean
   setCanvasHandlers: (h: CanvasHandlers | null) => void
   setPublished: (site: PublishedSite | null) => void
 }
@@ -204,9 +205,9 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   }, [])
 
   const sendChat = useCallback(
-    (text: string) => {
-      if (send({ type: 'chat.message', text })) {
-        setMessages((m) => [...m, { role: 'user', text }])
+    (text: string, images: string[] = []) => {
+      if (send({ type: 'chat.message', text, images })) {
+        setMessages((m) => [...m, { role: 'user', text: withAttachments(text, images) }])
         return true
       }
       return false

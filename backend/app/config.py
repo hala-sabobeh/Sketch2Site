@@ -7,11 +7,13 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 MODELS: dict[str, list[str]] = {
     "vision": ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free", "qwen/qwen3.7-flash"],
     "chat": ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "deepseek/deepseek-v4-flash"],
+    "chat_vision": ["nvidia/nemotron-3.5-super-vl:free", "qwen/qwen3.7-flash"],
 }
 
 OLLAMA_MODELS: dict[str, list[str]] = {
     "vision": ["qwen2.5vl:3b"],
     "chat": ["qwen2.5:7b"],
+    "chat_vision": ["qwen2.5vl:3b"],
 }
 
 
@@ -33,6 +35,8 @@ class Settings(BaseSettings):
     max_image_bytes: int = 5_000_000
     max_images_per_project: int = 100
     images_per_hour: int = 60
+    max_chat_images: int = 4
+    max_chat_image_bytes: int = 4_000_000
 
     public_host: str = "localhost"
     public_port: int = 8000

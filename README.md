@@ -19,6 +19,7 @@ The language models never write the final page directly. They produce validated 
 - **Working order forms:** forms on published sites save submissions to the builder's Orders inbox, with a notice and an unread count for new ones. This does not process payments.
 - **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no storage access. Their requests to other sites are blocked, and code that tries to reach outside is refused. Checkout is trial only, with no real payment.
 - **Photos:** upload a picture and ask the assistant to place it, or send an https link.
+- **Images in chat:** attach, paste or drop up to four images in the chat. The assistant reads them: it rebuilds a design you like with your own content, turns a photo of a menu into a menu section, takes colors from a logo, or answers questions about the image. Messages with images go to vision models, set as `chat_vision` in `backend/app/config.py`.
 - **Saved sites:** keep several sites in one browser, rename or delete them, and open one on another device with a private link.
 - **Structured edits:** text, style, layout, section, and theme changes are applied as validated operations.
 - **Custom sections:** when the building blocks are not enough, the AI can write HTML and CSS for a single section, which is sanitized and scoped.
@@ -201,7 +202,7 @@ GitHub Actions runs these, the production build and the Docker build on every pu
 
 ### Chat quality check
 
-`backend/evals/chat_cases.json` holds about 50 chat requests: page edits, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages and follow-ups, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
+`backend/evals/chat_cases.json` holds 55 chat requests: page edits, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups and attached images from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
 
 ```powershell
 cd backend

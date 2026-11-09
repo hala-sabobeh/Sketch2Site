@@ -315,8 +315,10 @@ def test_reply_language_follows_the_latest_message():
     assert "Reply language: Arabic" in arabic
     assert "Reply language: Arabic" in arabizi
     assert "Reply language: English" in english
-    french = build_messages(page(), PageStyle(), "clean", [], "ajoute un menu à la page")[-1]["content"]
-    assert "Reply language: the same language" in french
+    accented = build_messages(page(), PageStyle(), "clean", [], "Make a menu for my café")[-1]["content"]
+    assert "Reply language: English" in accented
+    greek = build_messages(page(), PageStyle(), "clean", [], "πρόσθεσε ένα μενού")[-1]["content"]
+    assert "Reply language: the same language" in greek
     assert fallback_text("done", "غير اللون").startswith("تم")
     assert fallback_text("done", "change it").startswith("Done")
 

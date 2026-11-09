@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import re
 import shutil
@@ -31,6 +32,30 @@ def _extension(data: bytes) -> str | None:
     if data.startswith((b"GIF87a", b"GIF89a")):
         return "gif"
     return None
+
+
+ADDRESS = re.compile(r"/api/public/images/([\w-]{1,32})/([0-9a-f]{32}\.(png|jpg|webp|gif))")
+
+
+def _attached_file(address: str) -> tuple[str, Path] | None:
+    match = ADDRESS.fullmatch(address) if isinstance(address, str) else None
+    if match is None:
+        return None
+    path = project_folder(match.group(1)) / match.group(2)
+    return (match.group(1), path) if path.is_file() else None
+
+
+def belongs_to(project_id: str, address: str) -> bool:
+    found = _attached_file(address)
+    return found is not None and found[0] == project_id
+
+
+def image_data_url(address: str) -> str | None:
+    found = _attached_file(address)
+    if found is None or found[1].stat().st_size > settings.max_chat_image_bytes:
+        return None
+    media_type = MEDIA_TYPES[found[1].suffix.lstrip(".")]
+    return f"data:{media_type};base64,{base64.b64encode(found[1].read_bytes()).decode('ascii')}"
 
 
 def project_folder(project_id: str) -> Path:

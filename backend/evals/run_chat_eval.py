@@ -8,6 +8,7 @@ It uses a temporary database and the API key from backend/.env, so each run call
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -82,8 +83,8 @@ def create_project(client: TestClient, page: str | None) -> tuple[str, str]:
     return body["id"], body["owner_token"]
 
 
-def chat_turn(ws, text: str) -> dict:
-    ws.send_json({"type": "chat.message", "text": text})
+def chat_turn(ws, text: str, images: list[str] | None = None) -> dict:
+    ws.send_json({"type": "chat.message", "text": text, "images": images or []})
     errors = []
     while True:
         message = ws.receive_json()
@@ -96,7 +97,17 @@ def chat_turn(ws, text: str) -> dict:
             return message
 
 
-def judge(case: dict, reply: dict, html: str) -> list[str]:
+def with_widget_code(html: str) -> str:
+    codes = []
+    for encoded in re.findall(r"/api/public/widget/[\w-]+#([\w-]+)", html):
+        try:
+            codes.append(json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))["code"])
+        except (ValueError, KeyError):
+            pass
+    return html + "".join(codes)
+
+
+def judge(case: dict, reply: dict, html: str, attached: list[str] | None = None) -> list[str]:
     problems = []
     text = reply.get("text") or ""
     applied = reply.get("applied", 0)
@@ -118,9 +129,15 @@ def judge(case: dict, reply: dict, html: str) -> list[str]:
     for word in case.get("page_lacks", []):
         if word.lower() in lowered:
             problems.append(f"page contains {word!r}")
+    if case.get("page_has_attached") and not any(url in html for url in attached or []):
+        problems.append("attached image is not on the page")
+    if case.get("page_lacks_attached") and any(url in html for url in attached or []):
+        problems.append("attached image was put on the page without being asked")
     if not applied and expect not in {"answer"} and CLAIM_RE.search(text.strip()):
         problems.append("claims a change that did not happen")
-    if edit.speaks_arabic(case["message"]):
+    if not case["message"]:
+        pass
+    elif edit.speaks_arabic(case["message"]):
         if arabic(text) < latin(text):
             problems.append("asked in Arabic, answered in another language")
     elif arabic(text) > latin(text):
@@ -157,14 +174,17 @@ def main() -> int:
         for case in cases:
             pid, token = create_project(client, case.get("page"))
             REFUSED_OPS.clear()
+            attached = [client.post(f"/api/projects/{pid}/images", headers={"X-Owner-Token": token},
+                                    content=(HERE / "images" / name).read_bytes()).json()["url"]
+                        for name in case.get("images", [])]
             started = time.perf_counter()
             with client.websocket_connect(f"/ws/projects/{pid}") as ws:
                 ws.send_json({"type": "auth", "token": token})
                 ws.receive_json()
                 setup_applied = [chat_turn(ws, step).get("applied", 0) for step in case.get("setup", [])]
-                reply = chat_turn(ws, case["message"])
-            html = client.get(f"/api/projects/{pid}", headers={"X-Owner-Token": token}).json()["html"]
-            problems = judge(case, reply, html)
+                reply = chat_turn(ws, case["message"], attached)
+            html = with_widget_code(client.get(f"/api/projects/{pid}", headers={"X-Owner-Token": token}).json()["html"])
+            problems = judge(case, reply, html, attached)
             if 0 in setup_applied:
                 problems.append("a setup step changed nothing, so this case could not be judged")
             seconds = time.perf_counter() - started

@@ -92,3 +92,24 @@ def test_input_label_can_come_from_its_placeholder():
     _, html = build({"op": "add", "node": {"type": "form", "children": [
         {"type": "input", "placeholder": "Your phone"}, {"type": "button", "text": "Send"}]}})
     assert "Your phone" in html and "Your answer" not in html
+
+
+@pytest.mark.parametrize("target", ["u:hero", "hero", "[u:hero]", " hero "])
+def test_ids_written_without_their_prefix_still_work(target):
+    tree = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="u:hero", type="section", children=[LayoutNode(id="u:title", type="heading", text="Old")])])
+    result, html = build({"op": "text", "target": target.replace("hero", "title"), "text": "New"}, tree=tree)
+    assert result.applied == 1 and "New" in html
+
+
+def test_after_and_inside_are_resolved_too():
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(id="shape:a", type="section")])
+    overlay = Overlay()
+    result = edit.apply_edits([{"op": "add", "after": "a", "node": {"type": "heading", "text": "Hi"}}], overlay, tree)
+    assert result.applied == 1 and overlay.additions[0].after == "shape:a"
+
+
+def test_unknown_ids_are_still_refused():
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(id="u:title", type="heading", text="Old")])
+    result, _ = build({"op": "text", "target": "missing", "text": "New"}, tree=tree)
+    assert result.applied == 0

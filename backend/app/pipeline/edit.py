@@ -544,6 +544,9 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
             elif kind == "title" and isinstance(op.get("text"), str):
                 user.page.title = PageStyle(title=op["text"]).title
                 ok = True
+            elif kind == "description" and isinstance(op.get("text"), str):
+                user.page.description = PageStyle(description=op["text"]).description
+                ok = user.page.description is not None
             elif kind == "theme" and op.get("theme_id") in THEMES:
                 result.theme_id = op["theme_id"]
                 ok = True

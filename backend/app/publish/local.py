@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from html import escape
 import shutil
 from pathlib import Path
 
@@ -59,9 +60,9 @@ def publish(project_id: str, name: str, version: Version) -> dict:
 
         out_dir = site_dir(name)
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "index.html").write_text(sanitize_html(version.html), encoding="utf-8")
-
         url = site_url(name)
+        (out_dir / "index.html").write_text(_with_site_address(sanitize_html(version.html), url), encoding="utf-8")
+
         site = taken or (old if old is not None and old.name == name else None)
         if site is None:
             site = PublishedSite(name=name, project_id=project_id, version_id=version.id, url=url)
@@ -73,6 +74,13 @@ def publish(project_id: str, name: str, version: Version) -> dict:
         db.flush()
         return {"name": name, "url": url, "version_id": version.id,
                 "published_at": site.published_at.isoformat() if site.published_at else None}
+
+
+def _with_site_address(html: str, url: str) -> str:
+    base = url.rstrip("/")
+    html = html.replace('property="og:image" content="/api/', f'property="og:image" content="{base}/api/', 1)
+    address = escape(base + "/", quote=True)
+    return html.replace("</head>", f'<meta property="og:url" content="{address}"><link rel="canonical" href="{address}"></head>', 1)
 
 
 def unpublish(project_id: str) -> bool:

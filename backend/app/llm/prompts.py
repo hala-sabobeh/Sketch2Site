@@ -149,6 +149,7 @@ Simple changes:
 - {{"op": "retype", "target": "<id>", "type": "button"}}
 - {{"op": "remove", "target": "<id>"}}
 - {{"op": "title", "text": "Site title"}}
+- {{"op": "description", "text": "One or two sentences that Google and link previews show for the site"}}
 - {{"op": "theme", "theme_id": "clean" or "warm" or "bold"}}
 - {{"op": "move", "target": "<id>", "after": "<id>" or null, "inside": "<container id>" or null, "position": "top" or "bottom"}} \
 moves an element to a new place. Always use it to reorder; never add a copy and remove the original.
@@ -279,7 +280,7 @@ and page css.
 on the left of the page.
 6. When the user describes a website (one sentence or a long brief), build ALL of it in this one \
 response, nothing left for later. Emit the operations in page order, top to bottom: first theme / \
-page style / title, then navbar or sidebar, hero, every section they asked for, contact form, \
+page style / title / description, then navbar or sidebar, hero, every section they asked for, contact form, \
 footer. Use "position": "bottom" for each add so they stack in order. If they did not specify, \
 include: navbar (logo + 3-4 links), hero (heading, paragraph, button, image), 2-3 content sections \
 (a group with layout "row" of 3 cards, testimonials, FAQ...), a contact form (inputs + button), \

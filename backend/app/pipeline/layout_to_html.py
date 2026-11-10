@@ -39,6 +39,7 @@ IMAGE_SVG = (
     '<path d="M4 44 L22 22 L34 34 L42 26 L60 44 Z"/></svg>'
 )
 
+PAGE_IMAGE_RE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']((?:https://|/api/public/images/)[^"'\s>]+)""", re.IGNORECASE)
 TAG_OR_STYLE_RE = re.compile(r"<style\b.*?</style>|<script\b.*?</script>|<[^>]+>", re.IGNORECASE | re.DOTALL)
 
 BASE_CSS = """
@@ -426,6 +427,52 @@ def _page_language(tree: LayoutNode, page: PageStyle) -> tuple[str, str]:
     return ("ar", "rtl") if arabic > latin else ("en", "ltr")
 
 
+def _short(text: str, limit: int = 160) -> str:
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0]
+    return cut.rstrip(" ,.;:-") + "..."
+
+
+def _page_description(tree: LayoutNode, page: PageStyle) -> str:
+    if page.description:
+        return _short(page.description)
+    for node in tree.walk():
+        if node.type in {"paragraph", "quote"} and node.text and len(node.text.split()) >= 5:
+            return _short(node.text)
+    for node in tree.walk():
+        if node.html:
+            text = " ".join(TAG_OR_STYLE_RE.sub(" ", node.html).split())
+            if len(text.split()) >= 5:
+                return _short(text)
+    return ""
+
+
+def _page_image(tree: LayoutNode) -> str | None:
+    for node in tree.walk():
+        match = PAGE_IMAGE_RE.search(node.html or "")
+        if match:
+            return match.group(1)
+    return None
+
+
+def _head_meta(tree: LayoutNode, page: PageStyle, pairs: dict[str, str], title: str) -> str:
+    description = escape(_page_description(tree, page), quote=True)
+    image = _page_image(tree)
+    tags = [
+        f'<meta name="description" content="{description}">' if description else "",
+        '<meta property="og:type" content="website">',
+        f'<meta property="og:title" content="{title}">',
+        f'<meta property="og:description" content="{description}">' if description else "",
+        f'<meta property="og:image" content="{escape(image, quote=True)}">' if image else "",
+        f'<meta name="twitter:card" content="{"summary_large_image" if image else "summary"}">',
+        f'<meta name="theme-color" content="{escape(pairs.get("--accent", ""), quote=True)}">',
+        f'<link rel="icon" href="{escape(page.logo_image, quote=True)}">' if page.logo_image else "",
+    ]
+    return "".join(tags)
+
+
 def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str],
                      project_id: str | None = None) -> str:
     title = escape(page.title or "My site")
@@ -446,7 +493,7 @@ def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str],
     return (
         f"<!doctype html><html lang=\"{lang}\" dir=\"{direction}\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        f"<title>{title}</title><style>{_css_vars(pairs)}{BASE_CSS}</style>"
+        f"<title>{title}</title>{_head_meta(tree, page, pairs, title)}<style>{_css_vars(pairs)}{BASE_CSS}</style>"
         f"{_page_css(page)}</head>"
         f"<body>{body}</body></html>"
     )

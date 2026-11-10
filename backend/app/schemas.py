@@ -161,6 +161,7 @@ class Addition(BaseModel):
 
 class PageStyle(BaseModel):
     title: str | None = None
+    description: str | None = None
     accent: str | None = None
     bg: str | None = None
     color: str | None = None
@@ -185,6 +186,11 @@ class PageStyle(BaseModel):
     @classmethod
     def _title(cls, v: str | None) -> str | None:
         return v.strip()[:80] if v else None
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, v: str | None) -> str | None:
+        return " ".join(v.split())[:200] or None if v else None
 
     @field_validator("css")
     @classmethod

@@ -232,6 +232,13 @@ class ProjectSummaries(BaseModel):
     projects: list[OwnedProject] = Field(default_factory=list)
 
 
+OrderStatusName = Literal["new", "done", "cancelled"]
+
+
+class OrderStatus(BaseModel):
+    status: OrderStatusName
+
+
 class SelectTheme(BaseModel):
     theme_id: str
 

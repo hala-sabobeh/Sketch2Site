@@ -29,6 +29,7 @@ export interface ProjectSocket {
   siteSuffix: string
   versionsTick: number
   ordersTick: number
+  newOrdersTick: number
   send: (msg: Record<string, unknown>) => boolean
   sendChat: (text: string, images?: string[]) => boolean
   setCanvasHandlers: (h: CanvasHandlers | null) => void
@@ -61,6 +62,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [siteSuffix, setSiteSuffix] = useState('')
   const [versionsTick, setVersionsTick] = useState(0)
   const [ordersTick, setOrdersTick] = useState(0)
+  const [newOrdersTick, setNewOrdersTick] = useState(0)
 
   useEffect(() => {
     if (!projectId) return
@@ -123,6 +125,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
           break
         case 'orders.changed':
           setOrdersTick((tick) => tick + 1)
+          if (msg.reason !== 'status') setNewOrdersTick((tick) => tick + 1)
           break
         case 'brand.logo.saved':
           setVersionsTick((tick) => tick + 1)
@@ -237,6 +240,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     siteSuffix,
     versionsTick,
     ordersTick,
+    newOrdersTick,
     send,
     sendChat,
     setCanvasHandlers,

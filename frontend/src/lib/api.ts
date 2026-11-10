@@ -1,4 +1,4 @@
-import type { ProjectSummary, PublishedSite, SiteOrder, ThemeOption, VersionInfo } from '../types'
+import type { OrderStatus, ProjectSummary, PublishedSite, SiteOrder, ThemeOption, VersionInfo } from '../types'
 
 export class ApiError extends Error {
   constructor(
@@ -139,7 +139,16 @@ export const api = {
   restore: (id: string, versionId: number) => owned<VersionInfo>(id, `/versions/${versionId}/restore`, 'POST'),
   undo: (id: string) => owned<VersionInfo>(id, '/undo', 'POST'),
   themes: (id: string) => owned<ThemeOption[]>(id, '/themes'),
-  orders: (id: string, before?: number) => owned<SiteOrder[]>(id, before ? `/orders?before=${before}` : '/orders'),
+  orders: (id: string, options: { before?: number; status?: OrderStatus } = {}) => {
+    const query = new URLSearchParams()
+    if (options.before) query.set('before', String(options.before))
+    if (options.status) query.set('status', options.status)
+    const suffix = query.toString()
+    return owned<SiteOrder[]>(id, suffix ? `/orders?${suffix}` : '/orders')
+  },
+  orderSummary: (id: string) => owned<Record<OrderStatus, number>>(id, '/orders/summary'),
+  setOrderStatus: (id: string, orderId: number, status: OrderStatus) =>
+    owned<SiteOrder>(id, `/orders/${orderId}`, 'PATCH', { status }),
   selectTheme: (id: string, themeId: string) => owned<VersionInfo>(id, '/theme', 'POST', { theme_id: themeId }),
   approve: (id: string) => owned<VersionInfo>(id, '/approve', 'POST'),
   publish: (id: string, siteName: string) => owned<PublishedSite>(id, '/publish', 'POST', { site_name: siteName }),

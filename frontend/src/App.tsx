@@ -103,35 +103,19 @@ export default function App() {
   useEffect(() => {
     if (!projectId) return
     let active = true
-    api.orders(projectId).then((orders) => {
-      if (!active) return
-      const seenKey = `sketch2site.seen-orders.${projectId}`
-      const newest = orders[0]?.id ?? 0
-      if (panel === 'orders') {
-        try {
-          localStorage.setItem(seenKey, String(newest))
-        } catch {
-        }
-        setUnreadOrders(0)
-        return
-      }
-      let seen = 0
-      try {
-        seen = Number(localStorage.getItem(seenKey) ?? 0)
-      } catch {
-      }
-      setUnreadOrders(orders.filter((order) => order.id > seen).length)
+    api.orderSummary(projectId).then((summary) => {
+      if (active) setUnreadOrders(summary.new)
     }).catch(() => undefined)
     return () => {
       active = false
     }
-  }, [projectId, socket.ordersTick, panel])
+  }, [projectId, socket.ordersTick])
 
   const announcedOrders = useRef(0)
   useEffect(() => {
-    if (socket.ordersTick > announcedOrders.current) notify('New order received.')
-    announcedOrders.current = socket.ordersTick
-  }, [socket.ordersTick, notify])
+    if (socket.newOrdersTick > announcedOrders.current) notify('New order received.')
+    announcedOrders.current = socket.newOrdersTick
+  }, [socket.newOrdersTick, notify])
 
   useEffect(() => {
     document.title = unreadOrders > 0 ? `(${unreadOrders}) Sketch2Site` : 'Sketch2Site'

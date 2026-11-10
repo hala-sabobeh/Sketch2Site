@@ -21,9 +21,12 @@ export interface ChatMsg {
   suggestions?: string[]
 }
 
+export type OrderStatus = 'new' | 'done' | 'cancelled'
+
 export interface SiteOrder {
   id: number
   payload: Record<string, string>
+  status: OrderStatus
   created_at: string
 }
 

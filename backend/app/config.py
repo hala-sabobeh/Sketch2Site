@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     max_images_per_project: int = 100
     images_per_hour: int = 60
     max_chat_images: int = 4
+    link_reads_per_hour: int = 30
     max_chat_image_bytes: int = 4_000_000
 
     public_host: str = "localhost"

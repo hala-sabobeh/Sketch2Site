@@ -217,6 +217,7 @@ FALLBACKS = {
                 "صار خطأ وأنا بشتغل على طلبك. اللي ظهر بالصفحة محفوظ. جرّب مرة تانية."),
     "slow_down": ("That's a lot of requests in a short time. Please wait a minute.",
                   "طلبات كتير بوقت قصير. استنى دقيقة لو سمحت."),
+    "reading": ("Reading {url}...", "عم بقرأ {url}..."),
     "busy": ("I'm still working on your last request. Send this again when it finishes.",
              "لسا بشتغل على طلبك السابق. ابعت هاد الطلب لما يخلص."),
     "partial": ("Note: {count} of these changes could not be applied.",
@@ -235,7 +236,7 @@ def with_attachments(text: str, addresses: list[str] | tuple[str, ...]) -> str:
 
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
                    message: str, images: list[str] | None = None,
-                   attached: list[str] | tuple[str, ...] = ()) -> list[dict]:
+                   attached: list[str] | tuple[str, ...] = (), context: str = "") -> list[dict]:
     msgs: list[dict] = [{"role": "system", "content": CHAT_SYSTEM}]
     for m in history[-HISTORY_LIMIT:]:
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
@@ -245,6 +246,8 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
                f"User: {message or IMAGE_ONLY_MESSAGE}")
     if attached:
         request += "\nAttached images, in order, with their addresses: " + ", ".join(attached)
+    if context:
+        request += "\n\n" + context
     content: str | list[dict] = request
     if images:
         content = [{"type": "text", "text": request},
@@ -255,8 +258,8 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
 
 async def run_chat(client: LLMClient, tree: LayoutNode, page: PageStyle, theme_id: str,
                    history: list[dict], message: str, images: list[str] | None = None,
-                   attached: list[str] | tuple[str, ...] = ()) -> ChatResult:
-    messages = build_messages(tree, page, theme_id, history, message, images, attached)
+                   attached: list[str] | tuple[str, ...] = (), context: str = "") -> ChatResult:
+    messages = build_messages(tree, page, theme_id, history, message, images, attached, context)
     try:
         raw, res = await client.complete_json("chat_vision" if images else "chat", messages, temperature=0.3, max_tokens=8000,
                                               use_cache=False)

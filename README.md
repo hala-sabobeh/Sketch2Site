@@ -28,10 +28,12 @@ Everything runs on the real models. Waiting for them is sped up: the session too
 - **Chat-driven building:** create a full page from a one-line or detailed brief, then change it through conversation.
 - **Actionable follow-ups:** the assistant offers clickable next edits and asks a focused question when it needs a decision.
 - **Branding and navigation:** upload a logo, and generated navbar links jump to their matching sections.
-- **Working order forms:** forms on published sites save submissions to the builder's Orders inbox, with a notice and an unread count for new ones. This does not process payments.
+- **Working order forms:** forms on published sites save submissions to the builder's Orders inbox, with a notice and a count of orders that are still new. Each order can be marked done or cancelled, and reopened. This does not process payments.
 - **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no storage access. Their requests to other sites are blocked, and code that tries to reach outside is refused. Checkout is trial only, with no real payment.
 - **Photos:** upload a picture and ask the assistant to place it, or send an https link.
 - **Images in chat:** attach, paste or drop up to four images in the chat. The assistant reads them: it rebuilds a design you like with your own content, turns a photo of a menu into a menu section, takes colors from a logo, or answers questions about the image. Messages with images go to vision models, set as `chat_vision` in `backend/app/config.py`.
+- **Links in chat:** paste up to two links in a message. The app reads the pages and the assistant uses them: your old site or menu page for real details, another site only for ideas. The app fetches public internet addresses only, never this computer or a private network, and treats page text as data, not instructions.
+- **Search and link previews:** published pages carry a description, Open Graph and Twitter tags, the first photo as the preview image, the logo as the tab icon, and a canonical address.
 - **Saved sites:** keep several sites in one browser, rename or delete them, and open one on another device with a private link.
 - **Structured edits:** text, style, layout, section, and theme changes are applied as validated operations.
 - **Custom sections:** when the building blocks are not enough, the AI can write HTML and CSS for a single section, which is sanitized and scoped.
@@ -93,6 +95,7 @@ There are no user accounts yet. Each site has a secret owner token, stored in th
 - **Older projects:** projects without a saved token do not open automatically. Run `python -m app.owner_link` in `backend` to list projects, and `python -m app.owner_link <id>` to print a private link.
 - **Limits:** orders, chat, new sites, uploads and daily model calls are rate limited in memory, per process. Behind a reverse proxy, run Uvicorn with `--proxy-headers` and a trusted `--forwarded-allow-ips` so limits apply to visitors rather than to the proxy.
 - **Known gap:** a widget's scripts run in a browser sandbox, and no browser policy can stop a page from navigating itself. A determined site owner could hide such code from the check and send a visitor to another address with what they typed in that widget. Run widgets only for sites you trust until accounts and moderation exist.
+- **Link reading:** the server checks every address it fetches, including after each redirect, and refuses local and private ones. The name is resolved again when connecting, so a site that changes its address between the check and the request could still reach a private address; run the app behind a firewall that blocks internal traffic from it.
 
 ## Frontend
 
@@ -214,7 +217,7 @@ GitHub Actions runs these, the production build and the Docker build on every pu
 
 ### Chat quality check
 
-`backend/evals/chat_cases.json` holds 55 chat requests: page edits, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups and attached images from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
+`backend/evals/chat_cases.json` holds 59 chat requests: page edits, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups, attached images and links from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
 
 ```powershell
 cd backend

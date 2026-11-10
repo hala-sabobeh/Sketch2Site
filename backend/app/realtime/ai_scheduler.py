@@ -6,6 +6,8 @@ import time
 
 from app.api.images import image_data_url
 from app.config import settings
+from app.limits import limiter
+from app.pipeline import web_reader
 from app.llm.client import LLMError, StreamInfo, llm, parse_json
 from app.pipeline import ai_enrich, edit
 from app.pipeline.tree_diff import changed_sections, diff_trees
@@ -115,14 +117,16 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     tree, page = session.composed()
     images = [url for url in await asyncio.to_thread(lambda: [image_data_url(a) for a in attached]) if url]
     task_name = "chat_vision" if images else "chat"
-    messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached)
+    readings = await _read_links(session, text)
+    context = web_reader.describe(readings)
+    messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context)
     applied = 0
     received = 0
     skipped = 0
     widget_style_refused = 0
     undone = False
     photos_removed = 0
-    known_text = " ".join([stored, *(m["text"] for m in history)])
+    known_text = " ".join([stored, *(m["text"] for m in history), *(src for r in readings for src in r.images)])
 
     last_shown = 0.0
 
@@ -201,7 +205,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             applied = received = 0
     if raw is None and received == 0:
         try:
-            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached)
+            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached, context)
         except LLMError as exc:
             if partial is not None:
                 result = edit.ChatResult(reply="")
@@ -262,6 +266,17 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     await session.broadcast({"type": "chat.reply", "text": reply, "is_question": is_question,
                              "suggestions": suggestions, "applied": applied})
     await session.broadcast({"type": "ai.status", "state": "done", "seq": session.seq, "model": model})
+
+
+async def _read_links(session: ProjectSession, text: str) -> list[web_reader.PageReading]:
+    links = web_reader.find_links(text)
+    if not links:
+        return []
+    if not limiter.allow(f"links:{session.project_id}", settings.link_reads_per_hour, 3600):
+        return [web_reader.PageReading(url=url, error="the hourly limit for reading links was reached")
+                for url in links]
+    await session.broadcast({"type": "chat.delta", "text": edit.fallback_text("reading", text, url=links[0])})
+    return await web_reader.read_pages(links)
 
 
 def _friendly(exc: LLMError) -> str:

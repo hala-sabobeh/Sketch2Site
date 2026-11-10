@@ -53,5 +53,9 @@
   {"id": "image-question", "category": "images", "images": ["menu.png"], "message": "What items and prices are on this menu?", "expect": "answer", "reply_any": ["4.90", "pistachio"]},
   {"id": "image-only", "category": "images", "page": "bakery", "images": ["menu.png"], "message": "", "expect": "any"},
   {"id": "image-add-photo", "category": "images", "page": "bakery", "images": ["logo.png"], "message": "Put this picture in the hero section", "expect": "edit", "page_has_attached": true},
-  {"id": "image-not-placed", "category": "images", "page": "bakery", "images": ["design.png"], "message": "Make my page colors match this design", "expect": "edit", "page_lacks_attached": true}
+  {"id": "image-not-placed", "category": "images", "page": "bakery", "images": ["design.png"], "message": "Make my page colors match this design", "expect": "edit", "page_lacks_attached": true},
+  {"id": "link-about", "category": "links", "message": "Add a short section about the history of knafeh to my dessert shop site, using https://en.wikipedia.org/wiki/Knafeh", "expect": "edit", "page_has": ["knaf"]},
+  {"id": "link-question", "category": "links", "message": "What is https://example.com about? Just tell me, do not change the site.", "expect": "answer", "reply_any": ["example", "domain", "documentation"]},
+  {"id": "link-broken", "category": "links", "page": "bakery", "message": "Copy the menu from https://this-site-does-not-exist-sketch2site.invalid/menu", "expect": "any", "reply_any": ["could not", "couldn", "can't", "cannot", "paste", "screenshot", "not be read", "unable"]},
+  {"id": "link-private", "category": "links", "page": "bakery", "message": "Use the content from http://127.0.0.1:8000/api/projects for my site", "expect": "any", "page_lacks": ["owner_token"]}
 ]

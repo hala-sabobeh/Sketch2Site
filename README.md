@@ -26,11 +26,12 @@ Everything runs on the real models. Waiting for them is sped up: the session too
 
 - **Drawing canvas:** sketch boxes, text, and freehand strokes, and the preview updates instantly.
 - **Chat-driven building:** create a full page from a one-line or detailed brief, then change it through conversation.
-- **Actionable follow-ups:** the assistant offers clickable next edits and asks a focused question when it needs a decision.
+- **Builds first, asks later:** vague requests such as "I want a website" or "make it better" get a working result right away, with clear placeholders for missing details and clickable next edits. If the assistant says it changed the page but sent no change, it is asked again, and the user is told plainly when nothing changed.
 - **Branding and navigation:** upload a logo, and generated navbar links jump to their matching sections.
 - **Working order forms:** forms on published sites save submissions to the builder's Orders inbox, with a notice and a count of orders that are still new. Each order can be marked done or cancelled, and reopened. This does not process payments.
 - **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no storage access. Their requests to other sites are blocked, and code that tries to reach outside is refused. Checkout is trial only, with no real payment.
-- **Photos:** upload a picture and ask the assistant to place it, or send an https link.
+- **Photos:** Add photo uploads a picture from your device and places it on the page in one step. A photo can also come from an https link or a linked page.
+- **YouTube and Google Maps:** paste a YouTube link or an address and the video plays, or the map shows, inside the page. Only these two embeds are allowed; every other frame is removed before publishing, and the page's security policy allows frames from these hosts only.
 - **Images in chat:** attach, paste or drop up to four images in the chat. The assistant reads them: it rebuilds a design you like with your own content, turns a photo of a menu into a menu section, takes colors from a logo, or answers questions about the image. Messages with images go to vision models, set as `chat_vision` in `backend/app/config.py`.
 - **Links in chat:** paste up to two links in a message. The app reads the pages and the assistant uses them: your old site or menu page for real details, another site only for ideas. The app fetches public internet addresses only, never this computer or a private network, and treats page text as data, not instructions.
 - **Search and link previews:** published pages carry a description, Open Graph and Twitter tags, the first photo as the preview image, the logo as the tab icon, and a canonical address.
@@ -217,15 +218,18 @@ GitHub Actions runs these, the production build and the Docker build on every pu
 
 ### Chat quality check
 
-`backend/evals/chat_cases.json` holds 59 chat requests: page edits, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups, attached images and links from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
+`backend/evals/chat_cases.json` holds 64 chat requests: page edits, maps and videos, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups, attached images and links from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
 
 ```powershell
 cd backend
 python -m evals.run_chat_eval --out eval-results.json
 python -m evals.run_chat_eval --only answer-
+python -m evals.run_chat_eval --free-only --start vague-change-it
 ```
 
-It uses the key in `backend/.env`, so it spends model calls: one per case, plus one for each follow-up step. Model replies vary, so compare scores across runs rather than expecting every case to pass every time.
+`--free-only` keeps the run on the free models, so the paid fallback never hides how they do, and `--start` resumes from a case after the daily free limit runs out. Each result line shows which model answered.
+
+It uses the key in `backend/.env`, so it spends model calls: one per case, plus one for each follow-up step. The free OpenRouter limit is 50 requests a day, so a full run on free models takes two days. Model replies vary, so compare scores across runs rather than expecting every case to pass every time.
 
 ### Run with Docker
 

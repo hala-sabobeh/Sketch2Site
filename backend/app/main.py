@@ -21,7 +21,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 PUBLISHED_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; "
-        "font-src https: data:; media-src https:; frame-src 'self'; form-action 'self'; base-uri 'none'; "
+        "font-src https: data:; media-src https:; frame-src 'self' https://www.youtube-nocookie.com https://maps.google.com https://www.google.com; form-action 'self'; base-uri 'none'; "
         "object-src 'none'"
     ),
     "X-Content-Type-Options": "nosniff",

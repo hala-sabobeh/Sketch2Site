@@ -4,6 +4,7 @@ import base64
 from html import escape
 import json
 import re
+from urllib.parse import quote_plus
 
 from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline.custom_html import render_custom
@@ -113,6 +114,7 @@ hr.divider{border:none;border-top:1px solid var(--border);width:100%}
   linear-gradient(90deg,var(--border) 1px,transparent 1px);background-size:32px 32px}
 .custom{width:100%;overflow-wrap:anywhere}
 .widget{width:100%;border:0;display:block}
+.embed{border:0;display:block;padding:0}
 html[dir="rtl"] h1,html[dir="rtl"] h2,html[dir="rtl"] h3,html[dir="rtl"] h4{letter-spacing:0}
 .custom *{max-width:100%;min-width:0}
 @media (max-width:720px){.with-sidebar{grid-template-columns:1fr}
@@ -229,6 +231,32 @@ MAP_SVG = ('<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4c-8 0-14 6
            '14-26c0-8-6-14-14-14z"/><circle cx="24" cy="18" r="5" fill="#fff"/></svg>')
 
 
+YOUTUBE_ID_RE = re.compile(
+    r"(?:youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|embed/|shorts/|live/)|youtu\.be/)([\w-]{11})(?![\w-])"
+)
+GENERIC_PLACE_WORDS = {"map", "maps", "location", "our location", "find us", "خريطة", "الخريطة", "الموقع", "موقعنا"}
+EMBED_SANDBOX = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
+
+
+def youtube_id(text: str | None) -> str | None:
+    value = (text or "").strip()
+    match = YOUTUBE_ID_RE.search(value)
+    return match.group(1) if match else None
+
+
+def map_query(text: str | None) -> str | None:
+    value = " ".join((text or "").split())[:200]
+    if len(value) < 3 or value.lower() in GENERIC_PLACE_WORDS:
+        return None
+    return value
+
+
+def _embed_frame(node: LayoutNode, cls: str, src: str, title: str, parent_layout: str) -> str:
+    return (f'<iframe sandbox="{EMBED_SANDBOX}" src="{escape(src, quote=True)}" title="{escape(title, quote=True)}" '
+            f'loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen'
+            f'{_attrs(node, cls, parent_layout)}></iframe>')
+
+
 def _scope(node: LayoutNode) -> str:
     return f'[data-id="{node.id.replace(chr(34), "")}"]'
 
@@ -331,8 +359,14 @@ def _render(node: LayoutNode, parent_layout: str, anchors: dict[str, str], link_
         text = escape(node.text or "A short testimonial from a happy customer.")
         return f"<blockquote{_attrs(node, 'quote', parent_layout)}><p>{text}</p></blockquote>"
     if t == "video":
+        if video := youtube_id(node.text):
+            return _embed_frame(node, "media embed", f"https://www.youtube-nocookie.com/embed/{video}", "Video",
+                                parent_layout)
         return f"<div{_attrs(node, 'media video', parent_layout)}>{VIDEO_SVG}</div>"
     if t == "map":
+        if place := map_query(node.text):
+            return _embed_frame(node, "media embed", f"https://maps.google.com/maps?q={quote_plus(place)}&output=embed",
+                                f"Map: {place}", parent_layout)
         return f"<div{_attrs(node, 'media map', parent_layout)}>{MAP_SVG}</div>"
     if t == "footer":
         return f"<footer{_attrs(node, f'footer {box}', parent_layout)}>{inner}</footer>"

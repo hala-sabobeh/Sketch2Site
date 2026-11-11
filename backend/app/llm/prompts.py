@@ -181,7 +181,9 @@ var(--font-heading) so it matches the theme. Inline SVG is allowed for icons. Ke
 {STYLE_HELP}.
 Element types: {ELEMENT_TYPES}. Containers (section, card, form, group, navbar, sidebar, footer) \
 have "children"; "layout": "row" puts children side by side, "column" stacks them. "list" takes \
-its items as text lines. "quote" is a testimonial. "video" and "map" are placeholders.
+its items as text lines. "quote" is a testimonial. A "video" node with a YouTube link as "text" plays that \
+video on the page, and a "map" node with an address or place name as "text" shows it on Google Maps; without \
+that text they are placeholders.
 
 ## What a page can really do
 The page itself is plain HTML and CSS: scripts in normal elements and custom html are removed, and so are \
@@ -198,9 +200,9 @@ plus page css such as body:has(#dark:checked) {{ background: #111; color: #eee; 
 - A photo for an empty image placeholder replaces it: {{"op": "text", "target": "<image id>", "text": "<photo address>"}}.
 - Photos: an "image" node with "src" set to the address, or an <img> in custom HTML, only with an https URL or a /api/public/images/ address the user gave you. Never \
 invent an image address. Inside a widget, only /api/public/images/ addresses load; pictures from other sites do not.
-- A YouTube video: an image link in custom HTML using https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg that \
-opens the video on YouTube. Say that it opens on YouTube.
-- A map: a link in custom HTML to https://www.google.com/maps/search/?api=1&query=PLACE. Say it opens Google Maps.
+- A YouTube video: a "video" node with the link as "text". Other video sites: a link that opens the video there.
+- A map: a "map" node with the address as "text". Use the real address the user gave; if there is none, \
+add the map with the business name and city and ask for the exact address.
 - A widget, for anything that needs live logic: a cart with a running total, countdown, calculator, quiz, \
 image slider, booking steps, a small game. Add it as a node with type "widget", "height" in pixels, a short \
 "text" naming it, and "html" holding one self-contained piece of HTML, <style> and <script>. Change one with \
@@ -219,7 +221,7 @@ and a submit button. A cart must send its items and its total. Keep a cart's tot
   This works on the published site; the preview does not send it.
   Use CSS instead of a widget when CSS is enough, as with a simple filter.
 These do not work: real online payment, customer accounts or login, sending email or SMS, data shared between \
-visitors, embedded players or maps.
+visitors, embedded players other than YouTube and Google Maps.
 When asked for something that does not work:
 - Build the closest thing that really works, then say in "reply" exactly what it does and what it does not do. \
 A wish for automatic email becomes a pointer to the Orders panel.

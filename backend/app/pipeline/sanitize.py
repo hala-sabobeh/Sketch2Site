@@ -15,6 +15,12 @@ _WIDGET_FRAME = re.compile(
     r'<iframe sandbox="allow-scripts allow-forms" src="/api/public/widget/[\w-]+#[\w-]+"'
     r'(?: (?!on)[a-z-]+="[^"<>]*")*></iframe>'
 )
+_EMBED_FRAME = re.compile(
+    r'<iframe sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation" '
+    r'src="https://(?:www\.youtube-nocookie\.com/embed/[\w-]{11}|maps\.google\.com/maps\?q=[\w%+.~-]*&amp;output=embed)" '
+    r'title="[^"<>]*" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen'
+    r'(?: (?!on)[a-z-]+(?:="[^"<>]*")?)*></iframe>'
+)
 
 
 def sanitize_html(html: str) -> str:
@@ -25,6 +31,7 @@ def sanitize_html(html: str) -> str:
         return f"\x00widget{len(frames) - 1}\x00"
 
     html = _WIDGET_FRAME.sub(stash, html)
+    html = _EMBED_FRAME.sub(stash, html)
     html = _strip_active_content(html)
     for index, frame in enumerate(frames):
         html = html.replace(f"\x00widget{index}\x00", frame)

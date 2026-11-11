@@ -32,7 +32,8 @@ sys.path.insert(0, str(HERE.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.config import settings  # noqa: E402
+from app.config import Settings, settings  # noqa: E402
+from app.llm.client import CALL_LOG  # noqa: E402
 from app.main import app  # noqa: E402
 from app.pipeline import edit  # noqa: E402
 from app.realtime.session import manager  # noqa: E402
@@ -159,16 +160,32 @@ def _recording_apply_edits(edits, user, tree):
 edit.apply_edits = _recording_apply_edits
 
 
+def is_free(model: str) -> bool:
+    return model.endswith(":free") or model == "openrouter/free"
+
+
+def models_used(since: float) -> list[str]:
+    return sorted({c["model"] for c in list(CALL_LOG) if c["at"] >= since and c["ok"] and not c["cached"]})
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", default="")
     parser.add_argument("--out", default="")
+    parser.add_argument("--start", default="", help="skip the cases before this id")
+    parser.add_argument("--free-only", action="store_true", help="use only the free models")
     args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
     if not settings.ai_available:
         print("AI is not configured. Add OPENROUTER_API_KEY to backend/.env.")
         return 2
+    if args.free_only:
+        paid_order = Settings.models_for
+        Settings.models_for = lambda self, task: [m for m in paid_order(self, task) if is_free(m)]
     cases = [c for c in json.loads((HERE / "chat_cases.json").read_text(encoding="utf-8"))
              if c["id"].startswith(args.only)]
+    if args.start:
+        cases = cases[[c["id"] for c in cases].index(args.start):]
     results = []
     with TestClient(app) as client:
         for case in cases:
@@ -178,6 +195,7 @@ def main() -> int:
                                     content=(HERE / "images" / name).read_bytes()).json()["url"]
                         for name in case.get("images", [])]
             started = time.perf_counter()
+            calls_before = time.time()
             with client.websocket_connect(f"/ws/projects/{pid}") as ws:
                 ws.send_json({"type": "auth", "token": token})
                 ws.receive_json()
@@ -190,10 +208,11 @@ def main() -> int:
             seconds = time.perf_counter() - started
             results.append({"id": case["id"], "category": case["category"], "passed": not problems,
                             "problems": problems, "applied": reply.get("applied", 0), "seconds": round(seconds, 1),
-                            "setup_applied": setup_applied, "reply": reply.get("text", ""),
+                            "setup_applied": setup_applied, "models": models_used(calls_before), "reply": reply.get("text", ""),
                             "refused_ops": [json.dumps(op, ensure_ascii=False)[:300] for op in REFUSED_OPS]})
             mark = "PASS" if not problems else "FAIL"
             print(f"{mark} {case['id']:<28} applied={reply.get('applied', 0):<3} {seconds:5.1f}s "
+                  f"[{', '.join(results[-1]['models']) or 'no model'}] "
                   f"{'; '.join(problems)}", flush=True)
     by_category: dict[str, list[bool]] = defaultdict(list)
     for result in results:
@@ -201,6 +220,9 @@ def main() -> int:
     print()
     for category, outcomes in by_category.items():
         print(f"{category:<10} {sum(outcomes)}/{len(outcomes)}")
+    paid = sorted({m for r in results for m in r["models"] if not is_free(m)})
+    if paid:
+        print(f"paid models used: {', '.join(paid)}")
     total = sum(r["passed"] for r in results)
     print(f"{'total':<10} {total}/{len(results)}")
     if args.out:

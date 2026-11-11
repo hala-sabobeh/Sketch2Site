@@ -190,9 +190,14 @@ export default function App() {
   const uploadPhoto = async (file: File) => {
     if (!projectId) return
     try {
-      const { url } = await api.uploadImage(projectId, file)
-      setDraftAddition({ text: `Add this photo to the page: ${url}`, id: Date.now() })
-      notify('Photo uploaded. Say where it should go, then send.')
+      const { url } = await api.uploadImage(projectId, await shrinkImage(file))
+      const text = `Add this photo to the page: ${url}`
+      if (socket.sendChat(text)) {
+        notify('Adding the photo to the page...')
+      } else {
+        setDraftAddition({ text, id: Date.now() })
+        notify('Photo uploaded. Say where it should go, then send.')
+      }
     } catch (e) {
       notify((e as Error).message)
     }

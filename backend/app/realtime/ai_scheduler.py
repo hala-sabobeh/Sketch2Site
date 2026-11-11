@@ -236,10 +236,27 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         is_question = bool(raw.get("is_question"))
         suggestions = edit.clean_suggestions(raw.get("suggestions"))
         if raw.get("edits") and isinstance(raw["edits"], list) and len(raw["edits"]) > received:
-            await apply([e for e in raw["edits"][received:] if isinstance(e, dict)])
+            late = [e for e in raw["edits"][received:] if isinstance(e, dict)]
+            received += len(late)
+            await apply(late)
         if not reply:
             reply = edit.fallback_text("dropped" if stream_error else "done", text)
 
+    if not received and not is_question and edit.claims_change(reply):
+        log.warning("reply from %s claims a change but sent no edits, asking again", model)
+        try:
+            retry = await edit.run_chat(llm, tree, page, session.theme_id, history,
+                                        f"{text}\n\n{edit.MISSING_EDITS_NOTE}", images, attached, context)
+        except LLMError:
+            retry = None
+        if retry is not None and retry.edits:
+            received = len(retry.edits)
+            await apply(retry.edits)
+            reply, suggestions, model = retry.reply, retry.suggestions, retry.model
+        elif retry is not None and retry.reply and not edit.claims_change(retry.reply):
+            reply, suggestions, is_question = retry.reply, retry.suggestions, retry.is_question
+        else:
+            reply, suggestions = edit.fallback_text("failed", text), []
     if is_question:
         suggestions = []
     for address in edit.uploaded_photos(text):

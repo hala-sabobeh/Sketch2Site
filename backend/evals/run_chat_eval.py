@@ -58,12 +58,7 @@ BAKERY = [
     {"op": "add", "node": {"type": "footer", "children": [{"type": "paragraph", "text": "Call us: 0790000000"}]}},
 ]
 
-CLAIM_RE = re.compile(
-    r"^(done|added|updated|changed|built|made|removed|created)\b"
-    r"|\bI(?:'ve| have)? (?:added|updated|changed|built|made|removed|created|replaced)\b"
-    r"|(?:^|\s)(?:تم|ضفت|أضفت|غيرت|غيّرت|عدلت|عدّلت|بنيت|حذفت|شلت|جعلت)(?:\s|$)",
-    re.IGNORECASE,
-)
+CLAIM_RE = edit.CLAIM_RE
 
 
 def arabic(text: str) -> int:

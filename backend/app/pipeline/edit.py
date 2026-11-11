@@ -201,6 +201,20 @@ def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:
     return clean_node(op) if "node" not in op else {**clean_node(op), "node": clean_node(op["node"])}, removed
 
 
+CLAIM_RE = re.compile(
+    r"^(done|added|updated|changed|built|made|removed|created)\b"
+    r"|\bI(?:'ve| have)? (?:added|updated|changed|built|made|removed|created|replaced)\b"
+    r"|(?:^|\s)(?:تم|ضفت|أضفت|غيرت|غيّرت|عدلت|عدّلت|بنيت|حذفت|شلت|جعلت|عملت|عملتلك|حطيت)(?:\s|$)",
+    re.IGNORECASE,
+)
+MISSING_EDITS_NOTE = ("Your last answer said the page was changed but its edits list was empty, so nothing changed. "
+                      "Answer again with every edit needed. If you cannot make the change, say so plainly.")
+
+
+def claims_change(reply: str) -> bool:
+    return bool(CLAIM_RE.search(reply.strip()))
+
+
 FALLBACKS = {
     "done": ("Done. The page is updated.", "تم، وتحدّثت الصفحة."),
     "needs_photo": ("I don't have that photo yet, so I left the image placeholder as it is. "

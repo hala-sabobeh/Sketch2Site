@@ -9,15 +9,15 @@ def _published(**node) -> str:
 
 
 def test_youtube_links_in_every_common_form_give_the_video_id():
-    for link in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?t=3",
-                 "youtube.com/shorts/dQw4w9WgXcQ", "https://m.youtube.com/watch?feature=x&v=dQw4w9WgXcQ"):
-        assert youtube_id(link) == "dQw4w9WgXcQ"
+    for link in ("https://www.youtube.com/watch?v=aqz-KE-bpKQ", "https://youtu.be/aqz-KE-bpKQ?t=3",
+                 "youtube.com/shorts/aqz-KE-bpKQ", "https://m.youtube.com/watch?feature=x&v=aqz-KE-bpKQ"):
+        assert youtube_id(link) == "aqz-KE-bpKQ"
     assert youtube_id("Restaurants") is None and youtube_id("https://vimeo.com/123") is None
 
 
 def test_video_with_a_youtube_link_plays_on_the_published_page():
-    html = _published(type="video", text="https://youtu.be/dQw4w9WgXcQ")
-    assert 'src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"' in html
+    html = _published(type="video", text="https://youtu.be/aqz-KE-bpKQ")
+    assert 'src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"' in html
     assert "<svg" not in html.split('data-id="n"')[1][:200]
 
 
@@ -40,6 +40,6 @@ def test_empty_or_generic_text_keeps_the_placeholder():
 
 def test_other_frames_are_still_removed():
     fake = ('<iframe sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox '
-            'allow-presentation" src="https://evil.test/embed/dQw4w9WgXcQ" title="x" loading="lazy" '
+            'allow-presentation" src="https://evil.test/embed/aqz-KE-bpKQ" title="x" loading="lazy" '
             'referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>')
     assert "<iframe" not in sanitize_html(fake)

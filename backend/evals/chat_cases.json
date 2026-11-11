@@ -62,5 +62,5 @@
   {"id": "build-no-details", "category": "build", "message": "I need a website for my business", "expect": "edit"},
   {"id": "build-restaurant-ar", "category": "build", "message": "بدي موقع لمطعمي", "expect": "edit"},
   {"id": "edit-map-address", "category": "edit", "page": "bakery", "message": "Add a map of our shop at Rainbow Street, Amman", "expect": "edit"},
-  {"id": "edit-youtube", "category": "edit", "page": "bakery", "message": "Put this video on the page https://www.youtube.com/watch?v=dQw4w9WgXcQ", "expect": "edit"}
+  {"id": "edit-youtube", "category": "edit", "page": "bakery", "message": "Put this video on the page https://www.youtube.com/watch?v=aqz-KE-bpKQ", "expect": "edit"}
 ]

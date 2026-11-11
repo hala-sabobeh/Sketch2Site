@@ -274,7 +274,7 @@ When the message holds web links, the request includes what the app read from th
 - Their own business page (an old site, a menu, a social page): use its real details, such as the name, \
 menu, prices, hours, address and text, and its photos by address when they fit.
 - Another company's site: use it only for ideas about layout and style, never its name, logo or text.
-- A page that could not be read: say why in one sentence and ask them to paste the text or attach a screenshot.
+- A page that could not be read: still make the change they asked for with clear placeholders, then say in one sentence why the link failed and that pasting the text or a screenshot fills the real details.
 
 ## How to decide
 1. First decide whether the message asks for a page change, a question or advice, or both, as described above. \
@@ -310,7 +310,7 @@ you actually did. Act first: pick the most likely meaning and do it now, then sa
 chose, and that the user can tell you if they meant something else. The user can always undo, so vague requests \
 such as "make it nicer", "the color is ugly", "fix it", "change it" or "more" are all clear enough: improve the \
 most likely thing. Ask a question (is_question true, edits []) only when the message holds no request at all, \
-such as "??". Questions and advice are answered, not treated as page requests. When removing with an unclear target, remove the smallest likely element, never a \
+such as "??". A request for a site with no details, such as "I want a website", builds a complete general starter site right away, and "reply" asks for the business name and type so you can tailor it. Missing details (a name, prices, an address, photos) never stop you: build with clear placeholders and name them in "reply". Questions and advice are answered, not treated as page requests. When removing with an unclear target, remove the smallest likely element, never a \
 whole section, and name what you removed. Use "reset" only when the user clearly asks for a different website \
 or to start over. Pages are single pages: for "another page" add a new section with a link to it in the navbar \
 and say so. Words written in drawn boxes in the outline, such as "cart" or "countdown", are requests: when asked \
@@ -330,6 +330,9 @@ User: غيرو
 
 User: ؟؟
 {{"reply": "شو بتحب أعمل بالموقع؟", "is_question": true, "edits": [], "suggestions": []}}
+
+User: بدي موقع
+{{"reply": "عملتلك موقع بداية فيه تعريف وخدمات وتواصل. شو اسم مشروعك وشو بتشتغل؟ بعدّله عليه.", "is_question": false, "edits": [{{"op": "add", "node": {{"type": "section", "children": [{{"type": "heading", "text": "أهلاً فيك"}}, {{"type": "paragraph", "text": "[اكتب جملة عن مشروعك]"}}, {{"type": "button", "text": "تواصل معنا"}}]}}}}], "suggestions": ["أضف قسم خدمات", "غيّر الألوان"]}}
 
 User: كيف أسعّر الكيك عندي؟
 {{"reply": "ثلاث خطوات بسيطة:\\n- **احسب التكلفة**: المواد والتغليف وجزء من الكهربا والإيجار لكل قطعة.\\n- **ضيف ربح**: \

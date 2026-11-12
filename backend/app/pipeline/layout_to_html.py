@@ -53,7 +53,7 @@ h1{font-size:clamp(2rem,4vw,3rem)}h2{font-size:clamp(1.5rem,3vw,2.1rem)}
 h3{font-size:1.3rem}h4{font-size:1.1rem}
 p{color:var(--muted);max-width:68ch}
 a{color:inherit}
-.page{max-width:1100px;margin:0 auto;padding:0 var(--space) calc(var(--space)*2);
+.page{max-width:1200px;margin:0 auto;padding:0 var(--space) calc(var(--space)*2);
   display:flex;flex-direction:column;gap:var(--space)}
 .col{display:flex;flex-direction:column;gap:calc(var(--space)*0.6)}
 .row{display:flex;flex-direction:row;gap:var(--space);align-items:stretch}
@@ -156,6 +156,22 @@ def _with_form_labels(node: LayoutNode) -> list[LayoutNode]:
     return [c.model_copy(update={"text": named[c.id]}) if c.id in named else c for c in node.children]
 
 
+FULL_WIDTH_TYPES = {"section", "footer", "navbar"}
+NARROW_WIDTH_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(px|rem|em|%|ch|vw)\s*$", re.IGNORECASE)
+NARROW_LIMITS = {"px": 960, "rem": 60, "em": 60, "%": 90, "ch": 120, "vw": 70}
+
+
+def _full_width(node: LayoutNode) -> dict[str, str]:
+    css = dict(node.css)
+    if node.type not in FULL_WIDTH_TYPES:
+        return css
+    for key in ("max-width", "width"):
+        match = NARROW_WIDTH_RE.match(str(css.get(key, "")))
+        if match and float(match.group(1)) < NARROW_LIMITS[match.group(2).lower()]:
+            del css[key]
+    return css
+
+
 def _node_style(node: LayoutNode, parent_layout: str) -> str:
     rules: list[str] = []
     s, p = node.style, node.props
@@ -199,9 +215,10 @@ def _node_style(node: LayoutNode, parent_layout: str) -> str:
     if not s.get("align") and node.type in {"heading", "paragraph"} and p.get("align") == "center" \
             and parent_layout == "column":
         rules.append("text-align:center;align-self:center")
-    if node.css:
-        rules.append(declarations_to_str(node.css))
-    chosen = dict(node.css)
+    css = _full_width(node)
+    if css:
+        rules.append(declarations_to_str(css))
+    chosen = dict(css)
     if "color" in s:
         chosen["color"] = s["color"]
     if "bg" in s:

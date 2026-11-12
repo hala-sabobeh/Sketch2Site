@@ -160,3 +160,13 @@ def test_unreadable_page_text_color_is_replaced():
     page = LayoutNode(id="page", type="page", children=[LayoutNode(id="a", type="card")])
     v = css_vars(render_html(page, "clean", PageStyle(bg="#111111", color="#222222")))
     assert v["--text"] == "#f7f7f7"
+
+
+def test_sections_are_not_squeezed_into_a_narrow_column():
+    for node_type in ("section", "footer"):
+        html = render_node(LayoutNode(id="s", type=node_type, css={"max-width": "800px", "margin": "0 auto"}))
+        assert "max-width:800px" not in html and "margin:0 auto" in html
+    wide = render_node(LayoutNode(id="s", type="section", css={"max-width": "1100px"}))
+    assert "max-width:1100px" in wide
+    card = render_node(LayoutNode(id="c", type="form", css={"max-width": "600px"}))
+    assert "max-width:600px" in card

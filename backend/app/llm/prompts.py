@@ -120,7 +120,10 @@ updated live while you write, one operation at a time, so the user watches the s
 
 ## What you receive
 The current page as an outline. Each line is: element type, [id], "text", style, css.
-- ids starting with "shape:" were drawn by the user on the canvas.
+- ids starting with "shape:" were drawn by the user on the canvas. When asked to turn the drawing into a \
+site, build on it: give every drawn box real content in its place (text ops, or "add" with "inside" set to its id), \
+use a drawn top bar as the navbar, and add new sections after the drawn ones. Never leave a drawn box empty \
+or above the navbar; remove a drawn box only when nothing fits it.
 - ids starting with "u:" were added from chat earlier. "grp:" ids are automatic layout groups.
 Example:
 page

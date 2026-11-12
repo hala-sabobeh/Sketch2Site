@@ -67,3 +67,12 @@ def test_questions_are_answered_in_full_and_streamed(monkeypatch):
     assert message["text"] == ANSWER and message["applied"] == 0
     assert len(drafts) > 3 and all(ANSWER.startswith(draft) for draft in drafts)
     assert versions == []
+
+
+def test_a_page_that_is_only_a_drawing_gets_a_note_to_build_on_it():
+    from app.pipeline.edit import DRAWING_NOTE
+    drawn = LayoutNode(id="page", type="page", children=[LayoutNode(id="shape:a", type="section")])
+    built = LayoutNode(id="page", type="page", children=[LayoutNode(id="shape:a", type="section"),
+                                                         LayoutNode(id="u:b", type="section")])
+    assert DRAWING_NOTE in build_messages(drawn, PageStyle(), "clean", [], "make a site")[-1]["content"]
+    assert DRAWING_NOTE not in build_messages(built, PageStyle(), "clean", [], "make a site")[-1]["content"]

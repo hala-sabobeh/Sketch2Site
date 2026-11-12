@@ -248,6 +248,17 @@ def with_attachments(text: str, addresses: list[str] | tuple[str, ...]) -> str:
     return "\n".join([*([text] if text else []), *(f"{ATTACHMENT_PREFIX}{a}" for a in addresses)])
 
 
+DRAWING_NOTE = ("Note: the page so far is only the user's drawing. If this message asks for a site or for "
+                "sections, build it on the drawing: give each drawn box its real content by its shape: id (text "
+                "ops, or add with inside), keep the drawn order, use a drawn top bar as the navbar, and add the "
+                "other sections after the drawn ones. Remove a drawn box only when nothing fits it.")
+
+
+def is_only_drawing(tree: LayoutNode) -> bool:
+    ids = [node.id for node in tree.walk() if node is not tree]
+    return any(i.startswith("shape:") for i in ids) and not any(i.startswith("u:") for i in ids)
+
+
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
                    message: str, images: list[str] | None = None,
                    attached: list[str] | tuple[str, ...] = (), context: str = "") -> list[dict]:
@@ -258,6 +269,8 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
     request = (f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
                f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\n"
                f"User: {message or IMAGE_ONLY_MESSAGE}")
+    if is_only_drawing(tree):
+        request += "\n\n" + DRAWING_NOTE
     if attached:
         request += "\nAttached images, in order, with their addresses: " + ", ".join(attached)
     if context:

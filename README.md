@@ -8,10 +8,10 @@ The language models never write the final page directly. They produce validated 
 
 [![Sketch2Site demo preview](demo/preview.gif)](demo/sketch2site-demo.mp4)
 
-**[Watch the demo (83 seconds, MP4)](demo/sketch2site-demo.mp4).** In one session:
+**[Watch the demo (about 100 seconds, MP4)](demo/sketch2site-demo.mp4).** In one session:
 
 1. A rough sketch appears in the preview as it is drawn.
-2. A one-line brief turns it into a full café website.
+2. A short brief with the address and phone number turns the drawn boxes into a full café website.
 3. A photo from the computer goes straight onto the page.
 4. A photo of a printed menu becomes the menu section, with every item and price.
 5. An address becomes a live Google map next to the opening hours.
@@ -20,10 +20,10 @@ The language models never write the final page directly. They produce validated 
 8. A cart with a live total is added from chat.
 9. The interface switches to Arabic and the whole site is translated and laid out right to left.
 10. The site is checked on a phone, approved and published.
-11. A customer orders from the live site.
+11. A tour of the live site, with its menu, story, reviews, address, phone and map, then a customer order.
 12. The order arrives in the owner's inbox and is marked done.
 
-Everything runs on the real models. Waiting for them is sped up: the session took about four minutes.
+Everything runs on the real models. Waiting for them is sped up: the session took about five and a half minutes.
 
 ## Features
 

@@ -361,7 +361,8 @@ def place_photo(address: str, user: Overlay, tree: LayoutNode) -> bool:
     if empty is not None:
         ops = [{"op": "text", "target": empty.id, "text": address}]
     else:
-        after = next((c.id for c in tree.children if c.type == "section"), None)
+        navbar = next((c.id for c in tree.children if c.type == "navbar"), None)
+        after = navbar or next((c.id for c in tree.children if c.type == "section"), None)
         ops = [{"op": "add", "after": after, "position": "bottom", "node": {"type": "image", "src": address}}]
     return apply_edits(ops, user, tree).applied == 1
 

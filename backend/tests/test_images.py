@@ -92,3 +92,16 @@ def test_add_photo_places_the_attached_photo_without_a_link_in_the_text():
     assert photos_to_place("Add this photo to the page", [photo]) == [photo]
     assert photos_to_place("أضف هذه الصورة إلى الصفحة", [photo]) == [photo]
     assert photos_to_place("What is in this photo?", [photo]) == []
+
+
+def test_a_photo_with_no_spot_goes_right_under_the_navbar():
+    from app.pipeline.compose import compose
+    from app.pipeline.edit import place_photo
+    from app.schemas import LayoutNode, Overlay
+    tree = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="sketch", type="section"), LayoutNode(id="nav", type="navbar"),
+        LayoutNode(id="hero", type="section")])
+    user = Overlay()
+    assert place_photo("/api/public/images/p1/" + "b" * 32 + ".png", user, tree)
+    order = [child.type for child in compose(tree, Overlay(), user)[0].children]
+    assert order == ["section", "navbar", "image", "section"]

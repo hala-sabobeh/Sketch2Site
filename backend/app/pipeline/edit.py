@@ -346,6 +346,16 @@ def uploaded_photos(message: str) -> list[str]:
     return UPLOADED_PHOTO_RE.findall(message)
 
 
+PLACE_PHOTO_REQUESTS = {"add this photo to the page", "أضف هذه الصورة إلى الصفحة"}
+
+
+def photos_to_place(message: str, attached: list[str] | tuple[str, ...] = ()) -> list[str]:
+    found = uploaded_photos(message)
+    if message.strip().lower() in PLACE_PHOTO_REQUESTS:
+        found += [address for address in attached if address not in found]
+    return found
+
+
 def place_photo(address: str, user: Overlay, tree: LayoutNode) -> bool:
     empty = next((n for n in tree.walk() if n.type == "image" and not n.html), None)
     if empty is not None:

@@ -84,3 +84,11 @@ def test_uploaded_photos_can_be_used_in_pages():
     assert "/etc/passwd" not in html
     assert clean_declarations({"background-image": "url(/api/public/images/abc/def.png)"})
     assert not clean_declarations({"background-image": "url(/etc/passwd)"})
+
+
+def test_add_photo_places_the_attached_photo_without_a_link_in_the_text():
+    from app.pipeline.edit import photos_to_place
+    photo = "/api/public/images/p1/" + "a" * 32 + ".jpg"
+    assert photos_to_place("Add this photo to the page", [photo]) == [photo]
+    assert photos_to_place("أضف هذه الصورة إلى الصفحة", [photo]) == [photo]
+    assert photos_to_place("What is in this photo?", [photo]) == []

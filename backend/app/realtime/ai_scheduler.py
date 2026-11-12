@@ -259,7 +259,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             reply, suggestions = edit.fallback_text("failed", text), []
     if is_question:
         suggestions = []
-    for address in edit.uploaded_photos(text):
+    for address in edit.photos_to_place(text, attached):
         async with session.lock:
             current, _ = session.composed()
             if address not in session.render() and edit.place_photo(address, session.user_overlay, current):

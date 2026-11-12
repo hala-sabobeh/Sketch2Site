@@ -27,6 +27,7 @@ export const ARABIC: Record<string, string> = {
   'Back to v{number}: {label}': 'رجعنا إلى النسخة {number}: {label}',
   'Approved as v{number}. Ready to publish.': 'تم الاعتماد كنسخة {number}. جاهز للنشر.',
   'Live at {url}': 'الموقع يعمل على {url}',
+  'Add this photo to the page': 'أضف هذه الصورة إلى الصفحة',
   'Adding the photo to the page...': 'جارٍ إضافة الصورة إلى الصفحة...',
   'Photo uploaded. Say where it should go, then send.': 'تم رفع الصورة. اكتب أين تريد وضعها ثم أرسل.',
   'New order received.': 'وصل طلب جديد.',

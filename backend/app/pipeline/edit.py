@@ -65,6 +65,7 @@ class ApplyResult:
     skipped: int = 0
     widget_style_refused: int = 0
     theme_id: str | None = None
+    problems: list[str] = field(default_factory=list)
 
 
 def is_arabic(text: str) -> bool:
@@ -264,6 +265,11 @@ FACT_KEYS = ("business", "phone", "whatsapp", "email", "address", "hours", "pric
 FACT_LIMITS = {"prices": 800, "other": 600}
 PHONE_RE = re.compile(r"(?<![\w/])(?:\+|0)\d[\d ().-]{6,18}\d(?![\w/])")
 EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+FIX_NOTE = ("Some edits in your answer to this message did not apply:\n{problems}\n"
+            "The current page above already includes the edits that worked. Send only the edits that finish "
+            "the request, using ids from the current page. Keep \"reply\" to one short sentence.")
+KNOWN_OPS = {"css", "style", "reset", "html", "text", "retype", "remove", "add", "move", "title",
+             "description", "theme", "undo"}
 
 
 def clean_facts(raw: object) -> dict[str, str]:
@@ -302,6 +308,25 @@ def facts_note(facts: dict[str, str]) -> str:
     lines = "\n".join(f"- {key}: {facts[key]}" for key in FACT_KEYS if key in facts)
     return ("Business facts the owner gave earlier. Use them exactly wherever they belong, keep them the same "
             "across the page, and never invent other contact details:\n" + lines)
+
+
+def fix_note(problems: list[str]) -> str:
+    return FIX_NOTE.format(problems="\n".join(f"- {p}" for p in problems[:8]))
+
+
+def describe_problem(op: dict, ids: set[str], error: str | None = None) -> str:
+    kind = op.get("op")
+    target = op.get("target")
+    label = f'{kind} on "{target}"' if target else str(kind)
+    if error:
+        reason = error
+    elif kind not in KNOWN_OPS:
+        reason = "this op does not exist"
+    elif isinstance(target, str) and target != "page" and target not in ids:
+        reason = "no element on the current page has this id"
+    else:
+        reason = "required fields were missing or not allowed for this element"
+    return f"{label}: {reason}"[:200]
 
 
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
@@ -557,6 +582,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
         kind = op.get("op")
         target = op.get("target")
         ok = False
+        error = None
         try:
             if kind in {"css", "style"} and target in widgets and not _only_outer_box(op):
                 result.widget_style_refused += 1
@@ -644,10 +670,12 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
         except Exception as exc:  # noqa: BLE001
             log.warning("skipping edit %s: %s", op, exc)
             ok = False
+            error = (str(exc).splitlines() or [type(exc).__name__])[0][:120]
         if ok:
             result.applied += 1
         else:
             result.skipped += 1
+            result.problems.append(describe_problem(op, ids, error))
 
     user.nodes = {k: v for k, v in user.nodes.items() if not v.is_empty()}
     return result

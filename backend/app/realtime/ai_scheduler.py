@@ -127,6 +127,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     widget_style_refused = 0
     undone = False
     photos_removed = 0
+    problems: list[str] = []
     learned: dict[str, str] = {}
     known_text = " ".join([stored, *(m["text"] for m in history), *(src for r in readings for src in r.images)])
 
@@ -164,6 +165,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                 if outcome.theme_id:
                     session.apply_theme(outcome.theme_id)
                 skipped += outcome.skipped
+                problems.extend(outcome.problems)
                 widget_style_refused += outcome.widget_style_refused
                 if outcome.applied:
                     applied += outcome.applied
@@ -217,6 +219,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             partial = (session.user_overlay, applied, received)
             session.user_overlay = before_turn
             applied = received = 0
+            problems.clear()
     if raw is None and received == 0:
         try:
             result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached, context, session.facts)
@@ -273,6 +276,23 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             reply, suggestions, is_question = retry.reply, retry.suggestions, retry.is_question
         else:
             reply, suggestions = edit.fallback_text("failed", text), []
+    if problems and not undone and not is_question:
+        failed = problems[:]
+        log.warning("%s edits from %s did not apply, asking for a fix: %s", len(failed), model, failed)
+        problems.clear()
+        skipped -= len(failed)
+        async with session.lock:
+            current, current_page = session.composed()
+        try:
+            fix = await edit.run_chat(llm, current, current_page, session.theme_id, history,
+                                      f"{text}\n\n{edit.fix_note(failed)}", images, attached, context, session.facts)
+        except LLMError:
+            fix = None
+        if fix is not None and fix.edits:
+            received += len(fix.edits)
+            await apply(fix.edits)
+        else:
+            skipped += len(failed)
     known_facts = edit.remember_facts(session.facts, text, learned)
     if known_facts != session.facts:
         session.facts = known_facts

@@ -120,13 +120,14 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     task_name = "chat_vision" if images else "chat"
     readings = await _read_links(session, text)
     context = web_reader.describe(readings)
-    messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context)
+    messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context, session.facts)
     applied = 0
     received = 0
     skipped = 0
     widget_style_refused = 0
     undone = False
     photos_removed = 0
+    learned: dict[str, str] = {}
     known_text = " ".join([stored, *(m["text"] for m in history), *(src for r in readings for src in r.images)])
 
     last_shown = 0.0
@@ -218,7 +219,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             applied = received = 0
     if raw is None and received == 0:
         try:
-            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached, context)
+            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached, context, session.facts)
         except LLMError as exc:
             if partial is not None:
                 result = edit.ChatResult(reply="")
@@ -240,7 +241,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             await session.broadcast(session.preview_payload("preview.ai"))
             result = edit.ChatResult(reply=edit.fallback_text("incomplete", text), model=result.model)
         reply, is_question, model = result.reply, result.is_question, result.model
-        suggestions = result.suggestions
+        suggestions, learned = result.suggestions, result.facts
     else:
         if raw is None:
             recovered, was_question = edit.recover_reply(info.text)
@@ -248,6 +249,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         reply = raw.get("reply") if isinstance(raw.get("reply"), str) and raw.get("reply").strip() else ""
         is_question = bool(raw.get("is_question"))
         suggestions = edit.clean_suggestions(raw.get("suggestions"))
+        learned = edit.clean_facts(raw.get("facts"))
         if raw.get("edits") and isinstance(raw["edits"], list) and len(raw["edits"]) > received:
             late = [e for e in raw["edits"][received:] if isinstance(e, dict)]
             received += len(late)
@@ -259,7 +261,8 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         log.warning("reply from %s claims a change but sent no edits, asking again", model)
         try:
             retry = await edit.run_chat(llm, tree, page, session.theme_id, history,
-                                        f"{text}\n\n{edit.MISSING_EDITS_NOTE}", images, attached, context)
+                                        f"{text}\n\n{edit.MISSING_EDITS_NOTE}", images, attached, context,
+                                        session.facts)
         except LLMError:
             retry = None
         if retry is not None and retry.edits:
@@ -270,6 +273,12 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             reply, suggestions, is_question = retry.reply, retry.suggestions, retry.is_question
         else:
             reply, suggestions = edit.fallback_text("failed", text), []
+    known_facts = edit.remember_facts(session.facts, text, learned)
+    if known_facts != session.facts:
+        session.facts = known_facts
+        session.dirty = True
+        if not applied:
+            await asyncio.to_thread(session.persist)
     if is_question:
         suggestions = []
     for address in edit.photos_to_place(text, attached):

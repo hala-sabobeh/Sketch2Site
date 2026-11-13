@@ -56,6 +56,7 @@ class ChatResult:
     edits: list[dict] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
     model: str = ""
+    facts: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -259,16 +260,63 @@ def is_only_drawing(tree: LayoutNode) -> bool:
     return any(i.startswith("shape:") for i in ids) and not any(i.startswith("u:") for i in ids)
 
 
+FACT_KEYS = ("business", "phone", "whatsapp", "email", "address", "hours", "prices", "social", "other")
+FACT_LIMITS = {"prices": 800, "other": 600}
+PHONE_RE = re.compile(r"(?<![\w/])(?:\+|0)\d[\d ().-]{6,18}\d(?![\w/])")
+EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+
+
+def clean_facts(raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    facts: dict[str, str] = {}
+    for key in FACT_KEYS:
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            value = str(value)
+        if isinstance(value, str) and value.strip():
+            facts[key] = " ".join(value.split())[:FACT_LIMITS.get(key, 200)]
+    return facts
+
+
+def facts_in_text(message: str) -> dict[str, str]:
+    facts: dict[str, str] = {}
+    phone = next((m.group(0) for m in PHONE_RE.finditer(message)
+                  if sum(ch.isdigit() for ch in m.group(0)) >= 8), None)
+    if phone:
+        facts["phone"] = phone.strip()
+    email = EMAIL_RE.search(message)
+    if email:
+        facts["email"] = email.group(0)
+    return facts
+
+
+def remember_facts(known: dict[str, str], message: str, given: dict[str, str]) -> dict[str, str]:
+    found = {**facts_in_text(message), **given}
+    return {**known, **found} if found else known
+
+
+def facts_note(facts: dict[str, str]) -> str:
+    if not facts:
+        return ""
+    lines = "\n".join(f"- {key}: {facts[key]}" for key in FACT_KEYS if key in facts)
+    return ("Business facts the owner gave earlier. Use them exactly wherever they belong, keep them the same "
+            "across the page, and never invent other contact details:\n" + lines)
+
+
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
                    message: str, images: list[str] | None = None,
-                   attached: list[str] | tuple[str, ...] = (), context: str = "") -> list[dict]:
+                   attached: list[str] | tuple[str, ...] = (), context: str = "",
+                   facts: dict[str, str] | None = None) -> list[dict]:
     msgs: list[dict] = [{"role": "system", "content": CHAT_SYSTEM}]
     for m in history[-HISTORY_LIMIT:]:
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
                      "content": m["text"][:HISTORY_CHARS]})
     request = (f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
-               f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\n"
-               f"User: {message or IMAGE_ONLY_MESSAGE}")
+               f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\n")
+    if facts:
+        request += facts_note(facts) + "\n\n"
+    request += f"User: {message or IMAGE_ONLY_MESSAGE}"
     if is_only_drawing(tree):
         request += "\n\n" + DRAWING_NOTE
     if attached:
@@ -285,8 +333,9 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
 
 async def run_chat(client: LLMClient, tree: LayoutNode, page: PageStyle, theme_id: str,
                    history: list[dict], message: str, images: list[str] | None = None,
-                   attached: list[str] | tuple[str, ...] = (), context: str = "") -> ChatResult:
-    messages = build_messages(tree, page, theme_id, history, message, images, attached, context)
+                   attached: list[str] | tuple[str, ...] = (), context: str = "",
+                   facts: dict[str, str] | None = None) -> ChatResult:
+    messages = build_messages(tree, page, theme_id, history, message, images, attached, context, facts)
     try:
         raw, res = await client.complete_json("chat_vision" if images else "chat", messages, temperature=0.3, max_tokens=8000,
                                               use_cache=False)
@@ -301,7 +350,8 @@ async def run_chat(client: LLMClient, tree: LayoutNode, page: PageStyle, theme_i
     is_question = bool(raw.get("is_question"))
     return ChatResult(reply=reply.strip() or "Done.", is_question=bool(raw.get("is_question")),
                       edits=[e for e in edits if isinstance(e, dict)],
-                      suggestions=[] if is_question else suggestions, model=res.model)
+                      suggestions=[] if is_question else suggestions, model=res.model,
+                      facts=clean_facts(raw.get("facts")))
 
 
 def clean_suggestions(raw: object) -> list[str]:

@@ -36,6 +36,7 @@ class ProjectSession:
         self.ai_overlay = Overlay(**state.get("ai", {}))
         self.user_overlay = Overlay(**state.get("user", {}))
         self.doc: dict | None = state.get("doc")
+        self.facts: dict[str, str] = dict(state.get("facts") or {})
         self.png: str | None = None
         self.seq = 0
         self.dirty = False
@@ -140,6 +141,7 @@ class ProjectSession:
             "ai": self.ai_overlay.model_dump(exclude_defaults=True),
             "user": self.user_overlay.model_dump(exclude_defaults=True),
             "doc": self.doc,
+            "facts": self.facts,
         }
 
     def persist(self) -> None:

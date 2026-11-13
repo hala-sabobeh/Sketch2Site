@@ -144,6 +144,10 @@ Write "reply" first, then edits, then up to three short, actionable suggestions.
 short "- " list lines and **bold**, with line breaks written as \\n. \
 Suggestions are clickable next steps for the user, not questions. Return an empty suggestions array \
 when asking a clarifying question.
+When the user's message states facts about their own business, also add "facts" with only those facts, \
+written as the user gave them, using these keys: business (name and kind), phone, whatsapp, email, address, \
+hours, prices, social, other. Example: "facts": {{"phone": "+970 59 000 1234", "hours": "Sat-Thu 10am-8pm"}}. \
+Leave "facts" out when the message states none. Never put facts you invented or read from a link there.
 
 ## Edit operations
 Simple changes:

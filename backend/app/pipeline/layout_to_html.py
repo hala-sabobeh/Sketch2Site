@@ -45,7 +45,7 @@ TAG_OR_STYLE_RE = re.compile(r"<style\b.*?</style>|<script\b.*?</script>|<[^>]+>
 
 BASE_CSS = """
 *{box-sizing:border-box;margin:0}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 body{background:var(--bg);color:var(--text);font-family:var(--font-body);line-height:1.6;
   font-size:16px;min-height:100vh}
 h1,h2,h3,h4{font-family:var(--font-heading);line-height:1.2;letter-spacing:-0.01em}
@@ -66,7 +66,8 @@ a{color:inherit}
 .group.col{justify-content:center}
 .navbar{display:flex;align-items:center;gap:var(--space);padding:16px var(--space);
   background:var(--nav-bg);border-bottom:1px solid var(--border);
-  margin:0 calc(var(--space)*-1);position:sticky;top:0;z-index:10}
+  margin:0 calc(var(--space)*-1);position:sticky;top:0;z-index:10;
+  -webkit-backdrop-filter:saturate(1.4) blur(10px);backdrop-filter:saturate(1.4) blur(10px)}
 .navbar>.logo:first-child{margin-inline-end:auto}
 .section{padding:calc(var(--space)*1.2) 0}
 .card,.form{background:var(--surface);border:1px solid var(--border);
@@ -75,11 +76,20 @@ a{color:inherit}
   border-radius:var(--radius);background:var(--surface)}
 .footer:empty{min-height:72px}
 .footer{background:var(--surface);color:var(--muted);border-radius:var(--radius);
-  padding:var(--space);align-items:center}
+  padding:calc(var(--space)*1.5) var(--space);align-items:center;margin-top:var(--space);font-size:.92rem}
 .footer.row{justify-content:center;flex-wrap:wrap}
 .btn{display:inline-block;background:var(--accent);color:var(--accent-text);text-decoration:none;
   font-weight:600;padding:.7em 1.4em;border-radius:var(--radius);text-align:center;
-  border:none;cursor:pointer;white-space:nowrap}
+  border:none;cursor:pointer;white-space:nowrap;transition:filter .2s ease,transform .2s ease,box-shadow .2s ease}
+.btn:hover{filter:brightness(1.08);transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.card{transition:transform .25s ease,box-shadow .25s ease}
+.card:hover{transform:translateY(-2px);box-shadow:0 10px 28px rgba(0,0,0,.08)}
+a:focus-visible,.btn:focus-visible,.input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@supports (animation-timeline:view()){
+  @keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+  .page>.section,.page>.custom,.page>.form{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 22%}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}}
 .link{text-decoration:none;font-weight:500;color:var(--text);opacity:.85}
 .logo{display:inline-flex;align-items:center;gap:10px;font-family:var(--font-heading);
   font-weight:800;font-size:1.25rem;text-decoration:none;color:var(--text)}

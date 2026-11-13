@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 
@@ -130,9 +131,12 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
 
     last_shown = 0.0
 
+    streamed: set[str] = set()
+
     async def apply(ops: list[dict]) -> None:
         nonlocal applied, last_shown, skipped, widget_style_refused, undone, photos_removed
         for op in ops:
+            streamed.add(json.dumps(op, sort_keys=True))
             op, removed = edit.strip_invented_images(op, known_text)
             photos_removed += removed
             if removed and op.get("op") == "html":
@@ -197,6 +201,15 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     is_question = False
     suggestions: list[str] = []
     model = info.model
+    if raw is None and not undone and info.text.rstrip().endswith("}"):
+        salvaged = edit.salvage_edits(info.text)
+        if salvaged and len(salvaged) >= received:
+            late = [op for op in salvaged if json.dumps(op, sort_keys=True) not in streamed]
+            log.warning("repaired the broken reply from %s: %s more edits", info.model, len(late))
+            received += len(late)
+            await apply(late)
+            recovered, was_question = edit.recover_reply(info.text)
+            raw = {"reply": recovered, "is_question": was_question, "edits": []}
     if raw is None and received and not undone:
         log.warning("reply from %s could not be parsed after %s edits, asking again", info.model, received)
         async with session.lock:

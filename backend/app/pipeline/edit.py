@@ -668,3 +668,70 @@ def _object_end(text: str, start: int) -> int:
             if depth == 0:
                 return j + 1
     return -1
+
+
+OP_START_RE = re.compile(r'\{\s*"op"\s*:')
+
+
+def _drop_trailing_comma(out: list[str]) -> None:
+    end = len(out)
+    while end and out[end - 1] in " \t\r\n":
+        end -= 1
+    if end and out[end - 1] == ",":
+        del out[end - 1:]
+
+
+def _balanced(fragment: str) -> str | None:
+    out: list[str] = []
+    closers: list[str] = []
+    in_str = escaped = False
+    for ch in fragment:
+        if in_str:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            closers.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if ch not in closers:
+                continue
+            while closers:
+                _drop_trailing_comma(out)
+                closer = closers.pop()
+                out.append(closer)
+                if closer == ch:
+                    break
+            if not closers:
+                return "".join(out)
+            continue
+        out.append(ch)
+    if in_str or not out:
+        return None
+    while closers:
+        _drop_trailing_comma(out)
+        out.append(closers.pop())
+    return "".join(out)
+
+
+def salvage_edits(text: str) -> list[dict]:
+    starts = [m.start() for m in OP_START_RE.finditer(text)]
+    found: list[dict] = []
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(text)
+        repaired = _balanced(text[start:end])
+        if repaired is None:
+            continue
+        try:
+            op = json.loads(repaired)
+        except ValueError:
+            continue
+        if isinstance(op, dict):
+            found.append(op)
+    return found

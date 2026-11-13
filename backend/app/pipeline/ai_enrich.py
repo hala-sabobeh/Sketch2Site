@@ -86,6 +86,8 @@ def validate_patches(raw: dict, tree: LayoutNode, focus: set[str]) -> EnrichResu
         text = text.strip()[:300] if isinstance(text, str) and text.strip() else None
         if node.type in CONTAINER_TYPES:
             text = None
+        if node.type in {"map", "video"} and node.text:
+            new_type, text = None, None
         if node.text and text and text != node.text:
             if abs(len(text) - len(node.text)) > max(3, len(node.text) // 4):
                 text = None

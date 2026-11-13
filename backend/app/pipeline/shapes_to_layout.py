@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
+from app.pipeline.layout_to_html import youtube_id
 from app.schemas import LayoutNode, Shape
 
 IGNORED_KINDS = {"arrow", "highlight", "image", "video", "embed", "bookmark", "group"}
@@ -145,12 +147,29 @@ def _classify_text(item: Item) -> None:
         item.node_type = "paragraph"
 
 
+MAP_LABEL_RE = re.compile(r"^\s*(?:map|location|خريطة|خارطة|موقعنا)\s*[:：\-–]\s*(.{3,200})$",
+                          re.IGNORECASE | re.DOTALL)
+
+
+def _as_media(item: Item, content: str) -> bool:
+    if youtube_id(content):
+        item.node_type, item.text = "video", content.strip()
+        return True
+    match = MAP_LABEL_RE.match(content)
+    if match:
+        item.node_type, item.text = "map", " ".join(match.group(1).split())
+        return True
+    return False
+
+
 def _classify_leaf(item: Item) -> None:
     s = item.shape
     if item.role == "text":
         _classify_text(item)
     elif item.role == "mark":
         item.node_type = "mark"
+    elif s.kind == "geo" and _as_media(item, s.text):
+        return
     elif s.kind == "geo":
         geo = s.geo or "rectangle"
         if geo == "check-box":
@@ -180,6 +199,12 @@ def _classify_container(item: Item) -> None:
 
     if s.kind == "frame":
         item.node_type = "container"
+        return
+
+    content = label or (texts[0].shape.text.strip() if len(texts) == 1 and len(others) == 1 else "")
+    if content and len(others) <= 1 and _as_media(item, content):
+        for c in others:
+            c.consumed = True
         return
 
     role = ROLE_LABELS.get(label.casefold())

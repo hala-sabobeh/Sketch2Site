@@ -137,3 +137,17 @@ def test_open_hand_drawn_box_is_a_container():
     assert [c.type for c in tree.children] == ["section", "section"]
     html = render_html(tree)
     assert "dashed" in html
+
+
+def test_a_drawn_box_with_a_youtube_link_or_an_address_becomes_a_video_or_map():
+    page = shapes_to_layout([
+        rect("v", 0, 0, 400, 240, "https://youtu.be/aqz-KE-bpKQ"),
+        rect("m", 0, 300, 400, 240), text("mt", 20, 320, 300, 30, "Map: Al-Irsal Street, Ramallah"),
+        rect("a", 0, 600, 400, 240, "خريطة: شارع الإرسال، رام الله"),
+        rect("p", 0, 900, 400, 240, "Address: 12 Main Street"),
+    ])
+    nodes = {n.id: n for n in page.walk()}
+    assert nodes["v"].type == "video" and nodes["v"].text == "https://youtu.be/aqz-KE-bpKQ"
+    assert nodes["m"].type == "map" and nodes["m"].text == "Al-Irsal Street, Ramallah"
+    assert nodes["a"].type == "map" and nodes["a"].text == "شارع الإرسال، رام الله"
+    assert nodes["p"].type not in {"map", "video"}

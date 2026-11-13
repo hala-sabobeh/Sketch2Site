@@ -191,6 +191,10 @@ async def _handle(session, ws: WebSocket, msg: dict) -> None:
             await session.broadcast({"type": "versions.changed"})
             await session.broadcast({"type": "brand.logo.saved"})
 
+        elif kind == "preview.page":
+            session.preview_page = str(msg.get("page") or "")[:40]
+            await session.broadcast(await asyncio.to_thread(session.preview_payload, "preview.update"))
+
         elif kind == "editor.claim":
             await session.set_editor(ws)
 

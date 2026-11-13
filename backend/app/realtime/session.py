@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from app.config import settings
 from app.db.database import db_session
 from app.db.models import ChatMessage, Project, PublishedSite, SiteOrder, Version
+from app.pipeline import site_pages
 from app.pipeline.compose import compose, prune_overlay
 from app.pipeline.layout_to_html import render_html
 from app.pipeline.shapes_to_layout import shapes_to_layout
@@ -37,6 +38,7 @@ class ProjectSession:
         self.user_overlay = Overlay(**state.get("user", {}))
         self.doc: dict | None = state.get("doc")
         self.facts: dict[str, str] = dict(state.get("facts") or {})
+        self.preview_page = ""
         self.png: str | None = None
         self.seq = 0
         self.dirty = False
@@ -65,10 +67,13 @@ class ProjectSession:
 
     def preview_payload(self, kind: str) -> dict[str, Any]:
         tree, page = self.composed()
+        self.preview_page = site_pages.current_slug(page, self.preview_page)
         return {
             "type": kind,
             "seq": self.seq,
-            "html": render_html(tree, self.theme_id, page, self.project_id),
+            "html": render_html(tree, self.theme_id, page, self.project_id, self.preview_page),
+            "pages": site_pages.listing(page),
+            "page": self.preview_page,
             "layout": tree.model_dump(exclude_defaults=True),
         }
 

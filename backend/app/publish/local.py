@@ -10,7 +10,12 @@ from sqlalchemy import select
 from app.config import settings
 from app.db.database import db_session
 from app.db.models import PublishedSite, Version, _now
+from app.pipeline import site_pages
+from app.pipeline.compose import compose
+from app.pipeline.layout_to_html import render_html
 from app.pipeline.sanitize import sanitize_html
+from app.pipeline.shapes_to_layout import shapes_to_layout
+from app.schemas import Overlay, Shape
 
 NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
 RESERVED = {"www", "api", "app", "admin", "localhost", "static", "assets", "ws", "mail"}
@@ -61,7 +66,12 @@ def publish(project_id: str, name: str, version: Version) -> dict:
         out_dir = site_dir(name)
         out_dir.mkdir(parents=True, exist_ok=True)
         url = site_url(name)
+        for old_page in out_dir.glob("*.html"):
+            old_page.unlink()
         (out_dir / "index.html").write_text(_with_site_address(sanitize_html(version.html), url), encoding="utf-8")
+        for slug, html in _other_pages(project_id, version).items():
+            page_url = f"{url}/{slug}"
+            (out_dir / f"{slug}.html").write_text(_with_site_address(sanitize_html(html), page_url), encoding="utf-8")
 
         site = taken or (old if old is not None and old.name == name else None)
         if site is None:
@@ -74,6 +84,18 @@ def publish(project_id: str, name: str, version: Version) -> dict:
         db.flush()
         return {"name": name, "url": url, "version_id": version.id,
                 "published_at": site.published_at.isoformat() if site.published_at else None}
+
+
+def _other_pages(project_id: str, version: Version) -> dict[str, str]:
+    data = version.data or {}
+    user = Overlay(**data.get("user", {}))
+    if not site_pages.active(user.page):
+        return {}
+    instant = shapes_to_layout([Shape(**s) for s in data.get("shapes", [])])
+    tree, page = compose(instant, Overlay(**data.get("ai", {})), user)
+    theme_id = data.get("theme_id")
+    return {p.slug: render_html(tree, theme_id, page, project_id, p.slug)
+            for p in site_pages.active(page) if p.slug}
 
 
 def _with_site_address(html: str, url: str) -> str:
@@ -93,8 +115,8 @@ def unpublish(project_id: str) -> bool:
         return True
 
 
-def read_site(name: str) -> str | None:
-    if not NAME_RE.match(name):
+def read_site(name: str, page: str = "") -> str | None:
+    if not NAME_RE.match(name) or (page and not site_pages.SLUG_RE.match(page)):
         return None
-    path = site_dir(name) / "index.html"
+    path = site_dir(name) / f"{page or 'index'}.html"
     return path.read_text(encoding="utf-8") if path.is_file() else None

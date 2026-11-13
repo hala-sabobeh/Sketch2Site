@@ -160,6 +160,14 @@ Simple changes:
 - {{"op": "theme", "theme_id": "clean" or "warm" or "bold"}}
 - {{"op": "move", "target": "<id>", "after": "<id>" or null, "inside": "<container id>" or null, "position": "top" or "bottom"}} \
 moves an element to a new place. Always use it to reorder; never add a copy and remove the original.
+- {{"op": "pages", "pages": [{{"name": "Home", "sections": ["<id>", ...]}}, {{"name": "About us", "slug": "about", \
+"sections": ["<id>"]}}]}} splits the site into separate pages. The first page is the home page. List the top-level \
+section ids for each page; the navbar and footer show on every page. Send it again with the full list to change \
+pages, or with "pages": [] to go back to one page. Make sure the navbar has one link per page, with the page name \
+as its text.
+- An "add" op may carry "page": "<page name>" to put a new top-level section on that page. Sections you add in \
+the same answer have no id yet, so send the "pages" op first (their "sections" may be empty) and then add each \
+new section with its "page".
 - {{"op": "undo"}} goes back to the version before the last change. Use it alone for "undo", "put it back", \
 "رجعها زي ما كانت". To undo one specific older change, change that thing back with normal edits instead.
 - {{"op": "reset"}} clears everything built from chat so far (use it first when the user wants a \
@@ -322,8 +330,9 @@ such as "make it nicer", "the color is ugly", "fix it", "change it" or "more" ar
 most likely thing. Ask a question (is_question true, edits []) only when the message holds no request at all, \
 such as "??". A request for a site with no details, such as "I want a website", builds a complete general starter site right away, and "reply" asks for the business name and type so you can tailor it. Missing details (a name, prices, an address, photos) never stop you: build with clear placeholders and name them in "reply". Questions and advice are answered, not treated as page requests. When removing with an unclear target, remove the smallest likely element, never a \
 whole section, and name what you removed. Use "reset" only when the user clearly asks for a different website \
-or to start over. Pages are single pages: for "another page" add a new section with a link to it in the navbar \
-and say so. Words written in drawn boxes in the outline, such as "cart" or "countdown", are requests: when asked \
+or to start over. A site is one page unless the user asks for more than one page, separate pages or a page \
+for something; then use the "pages" op, add any missing sections, and name the pages in "reply". When "Site \
+pages" is in the request, a new section belongs on the page the user means, so pass "page" on add. Words written in drawn boxes in the outline, such as "cart" or "countdown", are requests: when asked \
 to continue or complete the drawing, build those real features where they were drawn. Use the conversation to \
 answer anything about earlier requests.
 9. Write "reply" and "suggestions" in the language named by "Reply language" in the request. Plain words: \

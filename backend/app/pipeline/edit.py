@@ -12,6 +12,7 @@ from typing import Any
 
 from app.llm.client import LLMClient, LLMError
 from app.llm.prompts import CHAT_SYSTEM, outline, page_summary
+from app.pipeline import site_pages
 from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML, safe_image_src
 from app.pipeline.safe_css import clean_declarations
@@ -268,7 +269,7 @@ EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 FIX_NOTE = ("Some edits in your answer to this message did not apply:\n{problems}\n"
             "The current page above already includes the edits that worked. Send only the edits that finish "
             "the request, using ids from the current page. Keep \"reply\" to one short sentence.")
-KNOWN_OPS = {"css", "style", "reset", "html", "text", "retype", "remove", "add", "move", "title",
+KNOWN_OPS = {"css", "style", "reset", "html", "text", "retype", "remove", "add", "move", "title", "pages",
              "description", "theme", "undo"}
 
 
@@ -339,6 +340,9 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
                      "content": m["text"][:HISTORY_CHARS]})
     request = (f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
                f"Current page ({page_summary(page, theme_id)}):\n{outline(tree)}\n\n")
+    pages = site_pages.describe(tree, page)
+    if pages:
+        request += pages + "\n\n"
     if facts:
         request += facts_note(facts) + "\n\n"
     request += f"User: {message or IMAGE_ONLY_MESSAGE}"
@@ -654,10 +658,16 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     inside = op.get("inside") if op.get("inside") in ids else None
                     position = "top" if op.get("position") == "top" else "bottom"
                     user.additions.append(Addition(node=node, position=position, after=after, inside=inside))
+                    home = site_pages.find(user.page, op.get("page")) if inside is None else None
+                    if home is not None:
+                        home.sections.append(node.id)
                     ids.update(n.id for n in node.walk())
                     ok = True
             elif kind == "move" and target in ids and target != "page":
                 ok = _move(user, target, op, ids)
+            elif kind == "pages" and isinstance(op.get("pages"), list):
+                user.page.pages = site_pages.clean_pages(op["pages"])
+                ok = True
             elif kind == "title" and isinstance(op.get("text"), str):
                 user.page.title = PageStyle(title=op["text"]).title
                 ok = True

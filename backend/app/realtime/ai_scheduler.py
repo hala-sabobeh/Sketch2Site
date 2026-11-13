@@ -304,7 +304,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     for address in edit.photos_to_place(text, attached):
         async with session.lock:
             current, _ = session.composed()
-            if address not in session.render() and edit.place_photo(address, session.user_overlay, current):
+            if address not in current.model_dump_json() and edit.place_photo(address, session.user_overlay, current):
                 applied += 1
                 await session.broadcast(session.preview_payload("preview.ai"))
     if applied and not undone:

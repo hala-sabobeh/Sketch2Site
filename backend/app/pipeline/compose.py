@@ -97,7 +97,8 @@ def compose(instant: LayoutNode, ai: Overlay, user: Overlay) -> tuple[LayoutNode
 
     page = PageStyle()
     for layer in layers:
-        for key, value in layer.page.model_dump().items():
+        for key in PageStyle.model_fields:
+            value = getattr(layer.page, key)
             if value is not None:
                 setattr(page, key, value)
     sheets = [layer.page.css for layer in layers if layer.page.css]

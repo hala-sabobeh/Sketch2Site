@@ -1,0 +1,138 @@
+import json
+
+from app.config import settings
+from app.main import app
+from app.pipeline import edit, site_pages
+from app.pipeline.layout_to_html import render_html
+from app.schemas import LayoutNode, Overlay, PageStyle, SitePage
+from tests.helpers import OwnerClient as TestClient
+
+
+def _node(id, type, text=None, children=()):
+    return LayoutNode(id=id, type=type, text=text, children=list(children))
+
+
+def _site():
+    return _node("page", "page", children=[
+        _node("u:nav", "navbar", children=[_node("u:logo", "logo", "Zeitouna Home"),
+                                           _node("u:l1", "link", "Home"), _node("u:l2", "link", "About us"),
+                                           _node("u:l3", "link", "Visit")]),
+        _node("u:hero", "section", children=[_node("u:h1", "heading", "Handmade in Palestine")]),
+        _node("u:story", "section", children=[_node("u:h2", "heading", "Our story")]),
+        _node("u:team", "section", children=[_node("u:h3", "heading", "Our team")]),
+        _node("u:visit", "section", children=[_node("u:h4", "heading", "Visit")]),
+        _node("u:foot", "footer", children=[_node("u:f", "paragraph", "Al-Irsal Street, Ramallah")]),
+    ])
+
+
+def _pages():
+    return PageStyle(pages=site_pages.clean_pages([
+        {"name": "Home", "sections": ["u:hero"]},
+        {"name": "About us", "slug": "about", "sections": ["u:story"]},
+        {"name": "Contact", "sections": ["u:visit"]},
+    ]))
+
+
+def test_pages_get_safe_unique_addresses():
+    pages = site_pages.clean_pages([{"name": "Home"}, {"name": "من نحن"}, {"name": "API"}, {"name": "api"},
+                                    {"name": " "}, "x"])
+    assert [(p.name, p.slug) for p in pages] == [("Home", ""), ("من نحن", "page-2"), ("API", "api-page"),
+                                                 ("api", "api-page-2")]
+    assert site_pages.clean_pages([{"name": "Home"}]) is None
+    assert site_pages.clean_pages([]) is None
+
+
+def test_each_page_shows_its_sections_with_the_shared_navbar_and_footer():
+    home = render_html(_site(), "clean", _pages(), current="")
+    about = render_html(_site(), "clean", _pages(), current="about")
+    assert "Handmade in Palestine" in home and "Our story" not in home
+    assert "Our story" in about and "Our team" in about and "Handmade in Palestine" not in about
+    for html in (home, about):
+        assert "Zeitouna Home" in html and "Al-Irsal Street, Ramallah" in html
+    assert "<title>About us | My site</title>" in about
+
+
+def test_navbar_links_open_the_pages_and_mark_the_current_one():
+    about = render_html(_site(), "clean", _pages(), current="about")
+    assert '<a href="./"' in about and '<a href="about" aria-current="page"' in about
+    assert 'href="contact#visit"' in about
+
+
+def test_one_page_sites_render_as_before():
+    single = render_html(_site(), "clean", PageStyle())
+    assert all(text in single for text in ("Handmade in Palestine", "Our story", "Visit"))
+    assert 'href="#' in single and 'aria-current="page"' not in single
+
+
+def test_the_model_can_split_the_site_and_add_to_a_page():
+    user = Overlay()
+    result = edit.apply_edits([
+        {"op": "pages", "pages": [{"name": "Home", "sections": ["u:hero"]}, {"name": "Gallery", "sections": []}]},
+        {"op": "add", "page": "Gallery", "node": {"type": "section", "children": [{"type": "heading", "text": "Hebron glass"}]}},
+    ], user, _site())
+    assert result.applied == 2
+    added = user.additions[0].node.id
+    assert [p.name for p in user.page.pages] == ["Home", "Gallery"] and user.page.pages[1].sections == [added]
+    edit.apply_edits([{"op": "pages", "pages": []}], user, _site())
+    assert user.page.pages is None
+
+
+def test_the_request_lists_each_page_and_its_sections():
+    request = edit.build_messages(_site(), _pages(), "clean", [], "move the team to contact")[-1]["content"]
+    assert "- Home (./): u:hero" in request
+    assert "- About us (about): u:story, u:team" in request
+    assert "- Contact (contact): u:visit" in request
+
+
+class PagesLLM:
+    async def stream(self, task, messages, info, **kw):
+        text = json.dumps({"reply": "Split the site into two pages.", "is_question": False, "edits": [
+            {"op": "pages", "pages": [{"name": "Home"}, {"name": "About us", "slug": "about"}]},
+            {"op": "add", "page": "Home", "node": {"type": "section", "children": [
+                {"type": "heading", "text": "Handmade in Palestine"}]}},
+            {"op": "add", "page": "About us", "node": {"type": "section", "children": [
+                {"type": "heading", "text": "Our story"}]}}]})
+        info.model = "fake"
+        info.chunks.append(text)
+        yield text
+        info.text = text
+
+    async def complete_json(self, task, messages, **kw):
+        raise AssertionError("no second call expected")
+
+    def free_limit_until(self):
+        return None
+
+
+def test_published_pages_each_have_their_own_address(monkeypatch):
+    import app.realtime.ai_scheduler as sched
+    monkeypatch.setattr(sched, "llm", PagesLLM())
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    monkeypatch.setattr(settings, "edit_pace_s", 0)
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        with client.websocket_connect(f"/ws/projects/{pid}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "chat.message", "text": "make it two pages, home and about us"})
+            while (message := ws.receive_json())["type"] != "preview.ai" or len(message.get("pages", [])) < 2 \
+                    or "Our story" not in json.dumps(message.get("layout")):
+                pass
+            assert message["pages"] == [{"slug": "", "name": "Home"}, {"slug": "about", "name": "About us"}]
+            ws.send_json({"type": "preview.page", "page": "about"})
+            while (shown := ws.receive_json())["type"] != "preview.update":
+                pass
+            assert shown["page"] == "about" and "Our story" in shown["html"]
+            assert "Handmade in Palestine" not in shown["html"]
+            while ws.receive_json()["type"] != "chat.reply":
+                pass
+        client.post(f"/api/projects/{pid}/approve")
+        client.post(f"/api/projects/{pid}/publish", json={"site_name": "zeitouna-pages"})
+        host = {"host": "zeitouna-pages.localhost:8000"}
+        home = client.get("/", headers=host).text
+        about = client.get("/about", headers=host)
+        assert "Handmade in Palestine" in home and "Our story" not in home
+        assert about.status_code == 200 and "Our story" in about.text
+        assert 'rel="canonical" href="http://zeitouna-pages.localhost:8000/about/"' in about.text
+        assert client.get("/sites/zeitouna-pages/about").status_code == 200
+        assert client.get("/missing", headers=host).status_code == 404
+        assert client.get("/..%2Fsecret", headers=host).status_code == 404

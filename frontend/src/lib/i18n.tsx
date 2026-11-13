@@ -22,6 +22,7 @@ export const ARABIC: Record<string, string> = {
   '- building...': '- جارٍ البناء...',
   'desktop': 'كمبيوتر',
   'mobile': 'موبايل',
+  'Pages': 'الصفحات',
   'This site is open in another tab, so this one is view only.': 'هذا الموقع مفتوح في تبويب آخر، لذلك هذا التبويب للمشاهدة فقط.',
   'Edit here instead': 'التعديل من هنا',
   'Back to v{number}: {label}': 'رجعنا إلى النسخة {number}: {label}',

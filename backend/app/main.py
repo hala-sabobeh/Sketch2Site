@@ -75,7 +75,7 @@ async def published_sites(request: Request, call_next):
         return await call_next(request)
     name = _site_from_host(request.headers.get("host", ""))
     if name is not None:
-        html = read_site(name)
+        html = read_site(name, request.url.path.strip("/"))
         if html is None:
             return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
         return HTMLResponse(html, headers=PUBLISHED_HEADERS)
@@ -83,8 +83,9 @@ async def published_sites(request: Request, call_next):
 
 
 @app.get("/sites/{name}/", response_class=HTMLResponse)
-def site_by_path(name: str) -> HTMLResponse:
-    html = read_site(name)
+@app.get("/sites/{name}/{page}", response_class=HTMLResponse)
+def site_by_path(name: str, page: str = "") -> HTMLResponse:
+    html = read_site(name, page)
     if html is None:
         return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
     return HTMLResponse(html, headers=PUBLISHED_HEADERS)

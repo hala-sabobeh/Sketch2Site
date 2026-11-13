@@ -7,6 +7,11 @@ export type ConnState = 'connecting' | 'open' | 'closed'
 
 const NO_RETRY_CODES = new Set([4401, 4403, 4404])
 
+export interface SitePage {
+  slug: string
+  name: string
+}
+
 export interface CanvasHandlers {
   onSessionState: (doc: unknown | null) => void
   onCanvasLoad: (doc: unknown | null) => void
@@ -31,6 +36,9 @@ export interface ProjectSocket {
   ordersTick: number
   newOrdersTick: number
   freeLimitNotice: { until: string; id: number } | null
+  pages: SitePage[]
+  page: string
+  showPage: (slug: string) => void
   send: (msg: Record<string, unknown>) => boolean
   sendChat: (text: string, images?: string[]) => boolean
   setCanvasHandlers: (h: CanvasHandlers | null) => void
@@ -51,6 +59,8 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [editing, setEditing] = useState(true)
   const editingRef = useRef(true)
   const [html, setHtml] = useState('')
+  const [pages, setPages] = useState<SitePage[]>([])
+  const [page, setPage] = useState('')
   const [htmlSource, setHtmlSource] = useState<'instant' | 'ai'>('instant')
   const [aiState, setAiState] = useState<AiState>('idle')
   const [aiMessage, setAiMessage] = useState<string | null>(null)
@@ -79,6 +89,10 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     }
 
     const handle = (msg: Record<string, any>) => {
+      if (Array.isArray(msg.pages)) {
+        setPages(msg.pages)
+        setPage(typeof msg.page === 'string' ? msg.page : '')
+      }
       switch (msg.type) {
         case 'editor.status':
           markEditing(Boolean(msg.active))
@@ -223,6 +237,10 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     [send],
   )
 
+  const showPage = useCallback((slug: string) => {
+    send({ type: 'preview.page', page: slug })
+  }, [send])
+
   const setCanvasHandlers = useCallback((h: CanvasHandlers | null) => {
     handlersRef.current = h
     if (h && latestDocRef.current) h.onSessionState(latestDocRef.current.doc)
@@ -247,6 +265,9 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     ordersTick,
     newOrdersTick,
     freeLimitNotice,
+    pages,
+    page,
+    showPage,
     send,
     sendChat,
     setCanvasHandlers,

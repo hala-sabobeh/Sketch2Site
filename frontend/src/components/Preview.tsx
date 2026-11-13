@@ -5,13 +5,22 @@ interface Props {
   html: string
   viewport: 'desktop' | 'mobile'
   building: boolean
+  onNavigate?: (slug: string) => void
 }
 
 const DESKTOP_WIDTH = 1280
 const PREVIEW_SHELL =
   '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src \'none\'"></head><body></body></html>'
 
-export function Preview({ html, viewport, building }: Props) {
+const pageFromHref = (href: string) => {
+  if (!href || href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return null
+  const slug = href.split('#')[0].replace(/^\.?\/?/, '').replace(/\/$/, '')
+  return /^[a-z0-9-]*$/.test(slug) ? slug : null
+}
+
+export function Preview({ html, viewport, building, onNavigate }: Props) {
+  const navigateRef = useRef(onNavigate)
+  navigateRef.current = onNavigate
   const paneRef = useRef<HTMLDivElement>(null)
   const [pane, setPane] = useState({ w: DESKTOP_WIDTH, h: 800 })
   const frameRef = useRef<HTMLIFrameElement>(null)
@@ -61,6 +70,13 @@ export function Preview({ html, viewport, building }: Props) {
         onLoad={() => {
           loaded.current = true
           apply(latest.current)
+          frameRef.current?.contentDocument?.addEventListener('click', (event) => {
+            const link = (event.target as Element | null)?.closest?.('a')
+            const slug = link ? pageFromHref(link.getAttribute('href') ?? '') : null
+            if (slug === null) return
+            event.preventDefault()
+            navigateRef.current?.(slug)
+          })
         }}
         style={
           viewport === 'desktop' && scale < 1

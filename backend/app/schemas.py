@@ -159,7 +159,14 @@ class Addition(BaseModel):
     inside: str | None = None
 
 
+class SitePage(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    slug: str = Field(default="", max_length=40, pattern=r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)?$")
+    sections: list[str] = Field(default_factory=list, max_length=60)
+
+
 class PageStyle(BaseModel):
+    pages: list[SitePage] | None = Field(default=None, max_length=8)
     title: str | None = None
     description: str | None = None
     accent: str | None = None

@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import base64
+from contextvars import ContextVar
 from html import escape
 import json
 import re
 from urllib.parse import quote_plus
 
 from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
+from app.pipeline import site_pages
 from app.pipeline.custom_html import render_custom
 from app.pipeline.safe_css import declarations_to_str, scope_stylesheet
 from app.pipeline.widget_policy import widget_code_allowed
 from app.pipeline.themes import FONTS, get_theme
 from app.schemas import LayoutNode, PageStyle
+
+PAGE_LINK = "page:"
+current_page_var: ContextVar[str | None] = ContextVar("current_page", default=None)
 
 RADIUS = {"none": "0", "sm": "4px", "md": "10px", "lg": "18px", "full": "999px"}
 SIZE = {"sm": "0.875em", "md": "1em", "lg": "1.35em", "xl": "1.8em"}
@@ -97,6 +102,7 @@ a:focus-visible,.btn:focus-visible,.input:focus-visible{outline:2px solid var(--
 .logo-image{width:36px;height:36px;object-fit:contain;flex:none}
 .section[id]{scroll-margin-top:90px}
 .navbar a:hover,.navbar a:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:5px}
+.navbar a[aria-current=page]{color:var(--accent);font-weight:600}
 .img{background:linear-gradient(135deg,var(--surface),var(--border));border-radius:var(--radius);
   display:flex;align-items:center;justify-content:center;width:100%;overflow:hidden}
 .img svg{width:56px;height:42px;fill:var(--muted);opacity:.55}
@@ -308,7 +314,18 @@ def _widget_frame(node: LayoutNode, parent_layout: str, project_id: str | None) 
             f'#{encoded}" title="{title}" loading="lazy"{_attrs(node, "widget", parent_layout)}></iframe>')
 
 
-def _section_anchors(tree: LayoutNode) -> tuple[dict[str, str], dict[str, str]]:
+def _href(target: str | None) -> tuple[str, str]:
+    if not target:
+        return "#", ""
+    if target.startswith(PAGE_LINK):
+        href = target[len(PAGE_LINK):]
+        here = current_page_var.get()
+        return escape(href, quote=True), ' aria-current="page"' if here is not None and href == here else ""
+    return f"#{escape(target, quote=True)}", ""
+
+
+def _section_anchors(tree: LayoutNode, page_links: dict[str, str] | None = None
+                     ) -> tuple[dict[str, str], dict[str, str]]:
     anchors: dict[str, str] = {}
     targets: dict[str, str] = {}
     used: set[str] = set()
@@ -336,6 +353,9 @@ def _section_anchors(tree: LayoutNode) -> tuple[dict[str, str], dict[str, str]]:
         if node.type not in {"link", "button"} or not node.text:
             continue
         label = _slug(node.text)
+        if page_links and label in page_links:
+            link_targets[node.id] = PAGE_LINK + page_links[label]
+            continue
         if label in {"home", "top"}:
             link_targets[node.id] = "top"
             continue
@@ -415,18 +435,17 @@ def _render(node: LayoutNode, parent_layout: str, anchors: dict[str, str], link_
     if t == "button":
         if in_form:
             return f'<button type="submit"{_attrs(node, "btn", parent_layout)}>{_text(node)}</button>'
-        target = link_targets.get(node.id)
-        href = f"#{escape(target, quote=True)}" if target else "#"
-        return f'<a href="{href}"{_attrs(node, "btn", parent_layout)}>{_text(node)}</a>'
+        href, current = _href(link_targets.get(node.id))
+        return f'<a href="{href}"{current}{_attrs(node, "btn", parent_layout)}>{_text(node)}</a>'
     if t == "link":
-        target = link_targets.get(node.id)
-        href = f"#{escape(target, quote=True)}" if target else "#"
-        return f'<a href="{href}"{_attrs(node, "link", parent_layout)}>{_text(node)}</a>'
+        href, current = _href(link_targets.get(node.id))
+        return f'<a href="{href}"{current}{_attrs(node, "link", parent_layout)}>{_text(node)}</a>'
     if t == "logo":
         mark = (f'<img class="logo-image" src="{escape(logo_image, quote=True)}" alt="">'
                 if logo_image else '<span class="logo-mark"></span>')
         label = f"<span>{_text(node)}</span>"
-        return f'<a href="#"{_attrs(node, "logo", parent_layout)}>{mark}{label}</a>'
+        home = "./" if current_page_var.get() is not None else "#"
+        return f'<a href="{home}"{_attrs(node, "logo", parent_layout)}>{mark}{label}</a>'
     if t == "image":
         cls = "img round" if node.props.get("round") else "img"
         alt = f' role="img" aria-label="{escape(node.text)}"' if node.text else ""
@@ -465,13 +484,13 @@ def _page_css(page: PageStyle) -> str:
 
 
 def render_html(tree: LayoutNode, theme_id: str | None = None, page: PageStyle | None = None,
-                project_id: str | None = None) -> str:
+                project_id: str | None = None, current: str | None = None) -> str:
     page = page or PageStyle()
     theme = get_theme(theme_id)
     pairs = adapt_palette(_var_pairs(theme, page), page.bg, page.color, page.accent)
     token = palette_var.set(pairs)
     try:
-        return _render_document(tree, page, pairs, project_id)
+        return _render_document(tree, page, pairs, project_id, current)
     finally:
         palette_var.reset(token)
 
@@ -534,10 +553,49 @@ def _head_meta(tree: LayoutNode, page: PageStyle, pairs: dict[str, str], title: 
     return "".join(tags)
 
 
+def _split_pages(tree: LayoutNode, page: PageStyle, current: str | None
+                 ) -> tuple[LayoutNode, str, dict[str, str] | None, dict[str, str], dict[str, str]]:
+    pages = site_pages.active(page)
+    if not pages:
+        anchors, link_targets = _section_anchors(tree)
+        return tree, "", None, anchors, link_targets
+    slug = site_pages.current_slug(page, current)
+    page_links = {"home": site_pages.page_href("")}
+    for p in pages:
+        page_links[_slug(p.name)] = site_pages.page_href(p.slug)
+        if p.slug:
+            page_links[p.slug] = site_pages.page_href(p.slug)
+    anchors, link_targets = _section_anchors(tree, page_links)
+    owner = site_pages.assignment(tree, page)
+    anchor_page: dict[str, str] = {}
+    for child in tree.children:
+        for node in child.walk() if child.id in owner else ():
+            if node.id in anchors:
+                anchor_page[anchors[node.id]] = owner[child.id]
+    for node_id, target in list(link_targets.items()):
+        other = anchor_page.get(target)
+        if other is not None and other != slug:
+            link_targets[node_id] = f"{PAGE_LINK}{site_pages.page_href(other)}#{target}"
+    name = next(p.name for p in pages if p.slug == slug)
+    this_page = {"name": name, "slug": slug}
+    return site_pages.page_tree(tree, page, slug), site_pages.page_href(slug), this_page, anchors, link_targets
+
+
 def _render_document(tree: LayoutNode, page: PageStyle, pairs: dict[str, str],
-                     project_id: str | None = None) -> str:
+                     project_id: str | None = None, current: str | None = None) -> str:
+    tree, here, this_page, anchors, link_targets = _split_pages(tree, page, current)
+    token = current_page_var.set(here if this_page else None)
+    try:
+        return _render_page(tree, page, pairs, project_id, anchors, link_targets, this_page)
+    finally:
+        current_page_var.reset(token)
+
+
+def _render_page(tree: LayoutNode, page: PageStyle, pairs: dict[str, str], project_id: str | None,
+                 anchors: dict[str, str], link_targets: dict[str, str], this_page: dict[str, str] | None) -> str:
     title = escape(page.title or "My site")
-    anchors, link_targets = _section_anchors(tree)
+    if this_page and this_page["slug"]:
+        title = escape(f"{this_page['name']} | {page.title or 'My site'}")
     render = lambda node, layout: _render(node, layout, anchors, link_targets, page.logo_image, project_id)
     sidebars = [c for c in tree.children if c.type == "sidebar"]
     if sidebars:

@@ -329,8 +329,22 @@ export default function App() {
             ))}
           </div>
         </div>
+        {socket.pages.length > 1 && (
+          <nav aria-label={t('Pages')} className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-white px-3 py-1.5 text-xs">
+            {socket.pages.map((p) => (
+              <button
+                key={p.slug || 'home'}
+                onClick={() => socket.showPage(p.slug)}
+                aria-current={socket.page === p.slug ? 'page' : undefined}
+                className={'whitespace-nowrap rounded-md px-2 py-1 ' + (socket.page === p.slug ? 'bg-ink text-white' : 'hover:bg-stone-100')}
+              >
+                {p.name}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="relative min-h-0 flex-1">
-          {projectId && <Preview key={projectId} html={socket.html} viewport={viewport} building={socket.aiState === 'thinking'} />}
+          {projectId && <Preview key={projectId} html={socket.html} viewport={viewport} building={socket.aiState === 'thinking'} onNavigate={socket.showPage} />}
           {panel === 'history' && projectId && (
             <VersionHistory projectId={projectId} tick={socket.versionsTick} onClose={() => setPanel('none')} onError={notify} />
           )}

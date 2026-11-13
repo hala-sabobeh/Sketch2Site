@@ -31,6 +31,7 @@ export const ARABIC: Record<string, string> = {
   'Adding the photo to the page...': 'جارٍ إضافة الصورة إلى الصفحة...',
   'Photo uploaded. Say where it should go, then send.': 'تم رفع الصورة. اكتب أين تريد وضعها ثم أرسل.',
   'New order received.': 'وصل طلب جديد.',
+  'The free AI limit for today is used up, so the assistant is using the low-cost model until {time}.': 'نفد حد الذكاء الاصطناعي المجاني لهذا اليوم، لذلك يستخدم المساعد النموذج منخفض التكلفة حتى الساعة {time}.',
   'Logo added to your site.': 'تمت إضافة الشعار إلى موقعك.',
   'Not connected to the backend. Reconnect and try again.': 'لا يوجد اتصال بالخادم. أعد الاتصال وحاول مرة أخرى.',
   'This browser no longer has access to this site. Open another one from Sites.': 'هذا المتصفح لم يعد يملك صلاحية هذا الموقع. افتح موقعًا آخر من «مواقعي».',

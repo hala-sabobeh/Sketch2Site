@@ -212,3 +212,19 @@ def test_chat_models_prefer_free_and_end_with_a_paid_fallback():
 
     chat = MODELS["chat"]
     assert all(m.endswith(":free") for m in chat[:-1]) and not chat[-1].endswith(":free")
+
+
+def test_free_daily_limit_skips_free_models_until_it_resets(monkeypatch):
+    import time as clock
+    from app.llm.client import LLMClient, free_limit_reset
+    from app.config import Settings
+    detail = ('{"error":{"message":"Rate limit exceeded: free-models-per-day","code":429,'
+              '"metadata":{"headers":{"X-RateLimit-Reset":"%d"}}}}' % ((clock.time() + 3600) * 1000))
+    client = LLMClient(Settings(openrouter_api_key="k"))
+    assert client._models("chat")[0].endswith(":free")
+    error = client._rate_limit_error(429, detail)
+    assert error.code == "free_daily_limit"
+    assert 3500 < client.free_limit_until() - clock.time() < 3700
+    assert client._models("chat") == ["deepseek/deepseek-v4-flash"]
+    assert client._rate_limit_error(429, "slow down").code == "rate_limited"
+    assert free_limit_reset("no header", now=100.0) == 86_400.0

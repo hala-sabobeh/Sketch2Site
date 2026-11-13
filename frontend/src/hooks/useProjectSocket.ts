@@ -30,6 +30,7 @@ export interface ProjectSocket {
   versionsTick: number
   ordersTick: number
   newOrdersTick: number
+  freeLimitNotice: { until: string; id: number } | null
   send: (msg: Record<string, unknown>) => boolean
   sendChat: (text: string, images?: string[]) => boolean
   setCanvasHandlers: (h: CanvasHandlers | null) => void
@@ -63,6 +64,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [versionsTick, setVersionsTick] = useState(0)
   const [ordersTick, setOrdersTick] = useState(0)
   const [newOrdersTick, setNewOrdersTick] = useState(0)
+  const [freeLimitNotice, setFreeLimitNotice] = useState<{ until: string; id: number } | null>(null)
 
   useEffect(() => {
     if (!projectId) return
@@ -122,6 +124,9 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
               ? msg.suggestions.filter((item: unknown): item is string => typeof item === 'string').slice(0, 3)
               : [],
           }])
+          break
+        case 'notice':
+          if (typeof msg.until === 'string') setFreeLimitNotice({ until: msg.until, id: Date.now() })
           break
         case 'orders.changed':
           setOrdersTick((tick) => tick + 1)
@@ -241,6 +246,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     versionsTick,
     ordersTick,
     newOrdersTick,
+    freeLimitNotice,
     send,
     sendChat,
     setCanvasHandlers,

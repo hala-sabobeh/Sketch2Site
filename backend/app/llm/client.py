@@ -50,6 +50,23 @@ CALL_LOG: deque[dict[str, Any]] = deque(maxlen=200)
 JSON_RETRY_NOTE = ("Your last answer to this was not valid JSON. Write the complete JSON object again from the "
                    "beginning, with every edit, and escape any double quote inside a string.")
 DAILY_WINDOW_S = 86_400.0
+FREE_DAILY_MARK = "free-models-per-day"
+RESET_RE = re.compile(r'X-RateLimit-Reset\W+(\d{10,13})', re.IGNORECASE)
+
+
+def is_free_model(model: str) -> bool:
+    return model.endswith(":free") or model == "openrouter/free"
+
+
+def free_limit_reset(detail: str, now: float | None = None) -> float:
+    now = time.time() if now is None else now
+    match = RESET_RE.search(detail)
+    if match:
+        stamp = int(match.group(1))
+        stamp = stamp / 1000 if stamp > 10**12 else stamp
+        if stamp > now:
+            return float(stamp)
+    return (int(now // DAILY_WINDOW_S) + 1) * DAILY_WINDOW_S
 
 
 def parse_json(text: str) -> dict[str, Any]:
@@ -95,6 +112,26 @@ class LLMClient:
         self.cfg = cfg
         self._http = http
         self._budget: deque[float] = deque()
+        self.free_until = 0.0
+
+    def free_limit_until(self) -> float | None:
+        return self.free_until if self.free_until > time.time() else None
+
+    def _models(self, task: str) -> list[str]:
+        models = list(self.cfg.models_for(task))
+        if self.free_limit_until():
+            paid = [m for m in models if not is_free_model(m)]
+            if paid:
+                return paid
+        return models
+
+    def _rate_limit_error(self, status: int, detail: str) -> LLMError:
+        if status == 429 and FREE_DAILY_MARK in detail:
+            self.free_until = free_limit_reset(detail)
+            log.warning("free model daily limit reached until %s", time.strftime("%H:%M", time.localtime(self.free_until)))
+            return LLMError("free_daily_limit", f"HTTP 429: {detail[:300]}")
+        code = "rate_limited" if status == 429 else "provider_error"
+        return LLMError(code, f"HTTP {status}: {detail[:300]}")
 
     @property
     def http(self) -> httpx.AsyncClient:
@@ -116,7 +153,7 @@ class LLMClient:
 
     async def complete_json(self, task: str, messages: list[dict], *, temperature: float = 0.2,
                             max_tokens: int = 4000, use_cache: bool = True) -> tuple[dict[str, Any], LLMResult]:
-        models = list(self.cfg.models_for(task)) if self.cfg.ai_available else []
+        models = self._models(task) if self.cfg.ai_available else []
         key = _cache_key(task + ":json", self.cfg.provider, models, messages)
         if use_cache and models:
             hit = await asyncio.to_thread(cache.get, key)
@@ -146,7 +183,7 @@ class LLMClient:
                        max_tokens: int = 2000, use_cache: bool = True, json_mode: bool = False) -> LLMResult:
         if not self.cfg.ai_available:
             raise LLMError("ai_disabled", "AI is not configured (set OPENROUTER_API_KEY in .env)")
-        models = list(self.cfg.models_for(task))
+        models = self._models(task)
         key = _cache_key(task, self.cfg.provider, models, messages)
 
         if use_cache:
@@ -177,7 +214,7 @@ class LLMClient:
         if not self.cfg.ai_available:
             raise LLMError("ai_disabled", "AI is not configured (set OPENROUTER_API_KEY in .env)")
         self._spend_budget()
-        models = list(self.cfg.models_for(task))
+        models = self._models(task)
         body: dict[str, Any] = {"messages": messages, "temperature": temperature,
                                 "max_tokens": max_tokens, "stream": True}
         if json_mode:
@@ -222,13 +259,12 @@ class LLMClient:
             retry = False
             async with self.http.stream("POST", url, headers=headers, json=body) as resp:
                 if resp.status_code != 200:
-                    detail = (await resp.aread()).decode(errors="replace")[:300]
-                    if "reasoning" in body and "reasoning" in detail.lower():
+                    detail = (await resp.aread()).decode(errors="replace")
+                    if "reasoning" in body and "reasoning" in detail[:300].lower():
                         body = {k: v for k, v in body.items() if k != "reasoning"}
                         retry = True
                     else:
-                        code = "rate_limited" if resp.status_code == 429 else "provider_error"
-                        raise LLMError(code, f"HTTP {resp.status_code}: {detail}")
+                        raise self._rate_limit_error(resp.status_code, detail)
                 else:
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
@@ -321,9 +357,8 @@ class LLMClient:
                 continue
 
             if resp.status_code in RETRYABLE_STATUS:
-                if attempt == attempts - 1:
-                    code = "rate_limited" if resp.status_code == 429 else "provider_error"
-                    raise LLMError(code, f"HTTP {resp.status_code}: {resp.text[:300]}")
+                if attempt == attempts - 1 or FREE_DAILY_MARK in resp.text:
+                    raise self._rate_limit_error(resp.status_code, resp.text)
                 retry_after = resp.headers.get("retry-after")
                 if retry_after and retry_after.isdigit():
                     delay = min(float(retry_after), 20.0)

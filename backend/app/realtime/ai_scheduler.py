@@ -8,7 +8,7 @@ from app.api.images import image_data_url
 from app.config import settings
 from app.limits import limiter
 from app.pipeline import web_reader
-from app.llm.client import LLMError, StreamInfo, llm, parse_json
+from app.llm.client import LLMError, StreamInfo, is_free_model, llm, parse_json
 from app.pipeline import ai_enrich, edit
 from app.pipeline.tree_diff import changed_sections, diff_trees
 from app.realtime.session import ProjectSession, manager
@@ -283,6 +283,24 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     await session.broadcast({"type": "chat.reply", "text": reply, "is_question": is_question,
                              "suggestions": suggestions, "applied": applied})
     await session.broadcast({"type": "ai.status", "state": "done", "seq": session.seq, "model": model})
+    await _tell_about_free_limit(session, model)
+
+
+FREE_NOTICES: dict[str, float] = {}
+
+
+def _clock(stamp: float) -> str:
+    return time.strftime("%H:%M", time.localtime(stamp))
+
+
+async def _tell_about_free_limit(session: ProjectSession, model: str | None) -> None:
+    until = llm.free_limit_until()
+    if not until or not model or is_free_model(model) or FREE_NOTICES.get(session.project_id) == until:
+        return
+    FREE_NOTICES[session.project_id] = until
+    await session.broadcast({"type": "notice", "text": "The free AI limit for today is used up, so the assistant "
+                             f"is using the low-cost model until {_clock(until)}.",
+                             "until": _clock(until)})
 
 
 async def _read_links(session: ProjectSession, text: str) -> list[web_reader.PageReading]:
@@ -297,6 +315,9 @@ async def _read_links(session: ProjectSession, text: str) -> list[web_reader.Pag
 
 
 def _friendly(exc: LLMError) -> str:
+    until = llm.free_limit_until()
+    if exc.code == "free_daily_limit" and until:
+        return f"The free AI limit for today is used up. It comes back at {_clock(until)}. Your site is safe."
     return {
         "rate_limited": "The free model is rate limited right now. Try again in a minute.",
         "daily_limit": "The AI limit for today was reached. Your site is safe, and you can continue tomorrow.",

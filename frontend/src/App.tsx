@@ -118,6 +118,12 @@ export default function App() {
   }, [socket.newOrdersTick, notify])
 
   useEffect(() => {
+    if (socket.freeLimitNotice) {
+      setToast(t('The free AI limit for today is used up, so the assistant is using the low-cost model until {time}.', { time: socket.freeLimitNotice.until }))
+    }
+  }, [socket.freeLimitNotice, t])
+
+  useEffect(() => {
     document.title = unreadOrders > 0 ? `(${unreadOrders}) Sketch2Site` : 'Sketch2Site'
   }, [unreadOrders])
 

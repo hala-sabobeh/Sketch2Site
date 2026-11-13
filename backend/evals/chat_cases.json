@@ -61,6 +61,8 @@
   {"id": "vague-something-nice", "category": "vague", "page": "bakery", "message": "add something nice", "expect": "edit"},
   {"id": "build-no-details", "category": "build", "message": "I need a website for my business", "expect": "edit"},
   {"id": "build-restaurant-ar", "category": "build", "message": "بدي موقع لمطعمي", "expect": "edit"},
+  {"id": "build-pages", "category": "build", "message": "Build a site for Zeitouna Home, a home décor shop in Ramallah, with three pages: home, about us and contact", "expect": "edit", "pages": 3, "page_has": ["Zeitouna"]},
+  {"id": "split-pages-ar", "category": "edit", "page": "bakery", "message": "قسم الموقع لصفحتين: الرئيسية وصفحة القائمة", "expect": "edit", "pages": 2},
   {"id": "edit-map-address", "category": "edit", "page": "bakery", "message": "Add a map of our shop at Rainbow Street, Amman", "expect": "edit"},
   {"id": "edit-youtube", "category": "edit", "page": "bakery", "message": "Put this video on the page https://www.youtube.com/watch?v=aqz-KE-bpKQ", "expect": "edit"}
 ]

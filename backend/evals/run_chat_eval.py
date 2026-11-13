@@ -198,6 +198,11 @@ def main() -> int:
                 reply = chat_turn(ws, case["message"], attached)
             html = with_widget_code(client.get(f"/api/projects/{pid}", headers={"X-Owner-Token": token}).json()["html"])
             problems = judge(case, reply, html, attached)
+            if case.get("pages"):
+                _, site_page = manager.get(pid).composed()
+                names = [page.name for page in site_page.pages or []]
+                if len(names) < case["pages"]:
+                    problems.append(f"expected {case['pages']} pages, got {names or 'one page'}")
             if 0 in setup_applied:
                 problems.append("a setup step changed nothing, so this case could not be judged")
             seconds = time.perf_counter() - started

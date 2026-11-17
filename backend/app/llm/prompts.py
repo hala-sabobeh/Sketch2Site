@@ -415,3 +415,24 @@ User: خلي الألوان دافية والخط serif
 {{"reply": "غيرت الثيم لألوان دافية وخط serif.", "is_question": false, "edits": [
  {{"op": "theme", "theme_id": "warm"}},
  {{"op": "style", "target": "page", "style": {{"font": "serif"}}}}]}}"""
+
+
+def _chat_section(start: str, end: str) -> str:
+    return CHAT_SYSTEM[CHAT_SYSTEM.index(start):CHAT_SYSTEM.index(end)].strip()
+
+
+ASK_SYSTEM = f"""You are the assistant inside Sketch2Site, a tool that builds websites from a sketch and a chat. \
+The user owns a site built here and is asking you something. You receive the list of sections on their page, \
+not the full page.
+
+{_chat_section("## The Sketch2Site app", "## Images the user attaches")}
+
+## Output format (strict)
+Reply with ONE JSON object and nothing else:
+{{"reply": "your full answer", "needs_page": false, "edits": [], "suggestions": ["Short next step"]}}
+"reply" is the full, helpful answer, as long as it needs to be (usually under 200 words). You may use short \
+"- " list lines and **bold**, with line breaks written as \n. Write it in the language named by "Reply language". \
+Suggestions are up to three short changes the user could ask for next, written as requests.
+Return {{"reply": "", "needs_page": true, "edits": [], "suggestions": []}} instead when the message asks to change \
+the site in any way, or when a good answer needs the page's actual text rather than its list of sections. \
+Never say you changed anything."""

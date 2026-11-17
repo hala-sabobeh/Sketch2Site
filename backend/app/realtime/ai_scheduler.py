@@ -120,7 +120,12 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     task_name = "chat_vision" if images else "chat"
     readings = await _read_links(session, text)
     context = web_reader.describe(readings)
-    messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context, session.facts)
+    light = edit.is_plain_question(text, attached)
+    if light:
+        messages = edit.ask_messages(tree, history, text, session.facts)
+    else:
+        messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context,
+                                       session.facts)
     applied = 0
     received = 0
     skipped = 0
@@ -182,18 +187,21 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         buffer = ""
         shown_draft = ""
         last_draft_at = 0.0
-        async for delta in llm.stream(task_name, messages, info, max_tokens=12000, json_mode=False):
+        async for delta in llm.stream(task_name, messages, info, max_tokens=3000 if light else 12000, json_mode=False):
             buffer += delta
             draft = edit.partial_reply(buffer)
             if draft and draft != shown_draft and time.monotonic() - last_draft_at >= DRAFT_INTERVAL_S:
                 shown_draft, last_draft_at = draft, time.monotonic()
                 await session.broadcast({"type": "chat.delta", "text": draft})
             ops = extractor.feed(buffer)
-            if ops:
+            if ops and not light:
                 received += len(ops)
                 await apply(ops)
         try:
             raw = parse_json(info.text)
+            if light and raw.get("needs_page"):
+                log.info("question needs the full page, asking again with it")
+                raw, info.text = None, ""
         except LLMError:
             raw = None
     except LLMError as exc:
@@ -253,7 +261,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         is_question = bool(raw.get("is_question"))
         suggestions = edit.clean_suggestions(raw.get("suggestions"))
         learned = edit.clean_facts(raw.get("facts"))
-        if raw.get("edits") and isinstance(raw["edits"], list) and len(raw["edits"]) > received:
+        if not light and raw.get("edits") and isinstance(raw["edits"], list) and len(raw["edits"]) > received:
             late = [e for e in raw["edits"][received:] if isinstance(e, dict)]
             received += len(late)
             await apply(late)

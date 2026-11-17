@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.llm.client import LLMClient, LLMError
-from app.llm.prompts import CHAT_SYSTEM, outline, page_summary
+from app.llm.prompts import ASK_SYSTEM, CHAT_SYSTEM, outline, page_summary
 from app.pipeline import site_pages
 from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML, safe_image_src
@@ -328,6 +328,56 @@ def describe_problem(op: dict, ids: set[str], error: str | None = None) -> str:
     else:
         reason = "required fields were missing or not allowed for this element"
     return f"{label}: {reason}"[:200]
+
+
+QUESTION_WORDS = {
+    "how", "what", "what's", "whats", "why", "which", "who", "when", "where", "should", "is", "are", "do",
+    "does", "can", "could", "would", "will", "explain", "tell", "give", "suggest", "any", "ideas", "tips",
+    "كيف", "شو", "ايش", "إيش", "ليش", "لماذا", "ما", "ماذا", "هل", "وين", "أين", "متى", "مين", "قديش", "كم",
+    "اقترح", "اقترحلي", "انصحني", "اعطيني", "أعطني", "اشرحلي", "اشرح", "احكيلي",
+}
+EDIT_WORDS = {
+    "add", "change", "make", "put", "remove", "delete", "move", "build", "create", "translate", "replace",
+    "update", "insert", "use", "set", "fix", "turn", "show", "hide", "undo", "swap", "rename",
+    "bigger", "smaller", "darker", "lighter", "split", "page", "pages",
+    "ضيف", "أضف", "اضف", "زيد", "غير", "غيّر", "حط", "ضع", "شيل", "احذف", "امسح", "انقل", "ابني", "اعمل",
+    "سوي", "سويلي", "ترجم", "بدل", "عدل", "خلي", "صمم", "كبر", "صغر", "رجع", "قسم", "صفحة", "صفحات",
+}
+LINK_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
+WORD_RE = re.compile(r"[\w'’]+", re.UNICODE)
+MAX_QUESTION_CHARS = 600
+
+
+def is_plain_question(message: str, attached: list[str] | tuple[str, ...] = ()) -> bool:
+    text = message.strip()
+    if not text or attached or len(text) > MAX_QUESTION_CHARS or LINK_RE.search(text) or is_arabizi(text):
+        return False
+    words = [w.lower().replace("’", "'") for w in WORD_RE.findall(text)]
+    if not words or any(w in EDIT_WORDS or w.removeprefix("و") in EDIT_WORDS for w in words):
+        return False
+    return text.endswith(("?", "؟")) or words[0] in QUESTION_WORDS
+
+
+def section_list(tree: LayoutNode) -> str:
+    lines = []
+    for child in tree.children:
+        heading = next((n.text for n in child.walk() if n.type in {"heading", "logo"} and n.text), None)
+        lines.append(f"- {child.type}" + (f': "{heading[:80]}"' if heading else ""))
+    return "\n".join(lines) or "(the page is empty)"
+
+
+def ask_messages(tree: LayoutNode, history: list[dict], message: str,
+                 facts: dict[str, str] | None = None) -> list[dict]:
+    msgs: list[dict] = [{"role": "system", "content": ASK_SYSTEM}]
+    for m in history[-HISTORY_LIMIT:]:
+        msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
+                     "content": m["text"][:HISTORY_CHARS]})
+    request = (f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
+               f"Sections on the page:\n{section_list(tree)}\n\n")
+    if facts:
+        request += facts_note(facts) + "\n\n"
+    msgs.append({"role": "user", "content": request + f"User: {message}"})
+    return msgs
 
 
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],

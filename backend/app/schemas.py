@@ -163,6 +163,7 @@ class SitePage(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     slug: str = Field(default="", max_length=40, pattern=r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)?$")
     sections: list[str] = Field(default_factory=list, max_length=60)
+    description: str | None = Field(default=None, max_length=200)
 
 
 class PageStyle(BaseModel):

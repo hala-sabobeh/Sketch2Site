@@ -69,9 +69,11 @@ def publish(project_id: str, name: str, version: Version) -> dict:
         for old_page in out_dir.glob("*.html"):
             old_page.unlink()
         (out_dir / "index.html").write_text(_with_site_address(sanitize_html(version.html), url), encoding="utf-8")
-        for slug, html in _other_pages(project_id, version).items():
+        others = _other_pages(project_id, version)
+        for slug, html in others.items():
             page_url = f"{url}/{slug}"
             (out_dir / f"{slug}.html").write_text(_with_site_address(sanitize_html(html), page_url), encoding="utf-8")
+        _write_index_files(out_dir, url, list(others))
 
         site = taken or (old if old is not None and old.name == name else None)
         if site is None:
@@ -96,6 +98,25 @@ def _other_pages(project_id: str, version: Version) -> dict[str, str]:
     theme_id = data.get("theme_id")
     return {p.slug: render_html(tree, theme_id, page, project_id, p.slug)
             for p in site_pages.active(page) if p.slug}
+
+
+SITE_FILES = {"sitemap.xml": "application/xml", "robots.txt": "text/plain"}
+
+
+def _write_index_files(out_dir: Path, url: str, slugs: list[str]) -> None:
+    addresses = [f"{url}/", *(f"{url}/{slug}" for slug in slugs)]
+    entries = "".join(f"<url><loc>{escape(address)}</loc></url>" for address in addresses)
+    (out_dir / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>', encoding="utf-8")
+    (out_dir / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {url}/sitemap.xml\n", encoding="utf-8")
+
+
+def read_site_file(name: str, filename: str) -> tuple[str, str] | None:
+    if not NAME_RE.match(name) or filename not in SITE_FILES:
+        return None
+    path = site_dir(name) / filename
+    return (path.read_text(encoding="utf-8"), SITE_FILES[filename]) if path.is_file() else None
 
 
 def _with_site_address(html: str, url: str) -> str:

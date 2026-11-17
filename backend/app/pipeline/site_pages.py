@@ -10,7 +10,26 @@ RESERVED_SLUGS = {"api", "sites", "assets", "static", "index"}
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
 
 
+ARABIC_PAGE_NAMES = {
+    "الرئيسية": "home", "الصفحة الرئيسية": "home", "من نحن": "about", "عن": "about", "قصتنا": "about",
+    "تواصل": "contact", "تواصل معنا": "contact", "اتصل بنا": "contact", "اتصل": "contact",
+    "القائمة": "menu", "المنيو": "menu", "الخدمات": "services", "خدماتنا": "services",
+    "المنتجات": "products", "منتجاتنا": "products", "المعرض": "gallery", "الصور": "gallery",
+    "الأسعار": "prices", "الاسعار": "prices", "الحجز": "booking", "احجز": "booking", "المدونة": "blog",
+    "الفريق": "team", "فريقنا": "team", "العروض": "offers", "الأسئلة الشائعة": "faq", "الأسئلة": "faq",
+    "الطلب": "order", "اطلب": "order", "الموقع": "location", "موقعنا": "location", "التقييمات": "reviews",
+}
+ARABIC_LETTERS = dict(zip(
+    "ابتثجحخدذرزسشصضطظعغفقكلمنهويىةءأإآؤئ",
+    ["a", "b", "t", "th", "j", "h", "kh", "d", "th", "r", "z", "s", "sh", "s", "d", "t", "z", "a", "gh", "f",
+     "q", "k", "l", "m", "n", "h", "w", "y", "a", "a", "", "a", "i", "a", "o", "e"]))
+
+
 def _ascii_slug(text: str) -> str:
+    known = ARABIC_PAGE_NAMES.get(" ".join(text.split()))
+    if known:
+        return known
+    text = "".join(ARABIC_LETTERS.get(ch, ch) for ch in text.replace("ال", "al-", 1) if ch not in "ًٌٍَُِّْ")
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", text.lower())).strip("-")[:40].strip("-")
 
 
@@ -35,7 +54,9 @@ def clean_pages(raw: object) -> list[SitePage] | None:
             while slug in used:
                 slug, n = f"{base}-{n}"[:40], n + 1
         used.add(slug)
-        pages.append(SitePage(name=name, slug=slug, sections=sections))
+        description = entry.get("description")
+        description = " ".join(description.split())[:200] or None if isinstance(description, str) else None
+        pages.append(SitePage(name=name, slug=slug, sections=sections, description=description))
     return pages if len(pages) > 1 else None
 
 

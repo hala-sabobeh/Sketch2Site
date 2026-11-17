@@ -161,10 +161,10 @@ Simple changes:
 - {{"op": "move", "target": "<id>", "after": "<id>" or null, "inside": "<container id>" or null, "position": "top" or "bottom"}} \
 moves an element to a new place. Always use it to reorder; never add a copy and remove the original.
 - {{"op": "pages", "pages": [{{"name": "Home", "sections": ["<id>", ...]}}, {{"name": "About us", "slug": "about", \
-"sections": ["<id>"]}}]}} splits the site into separate pages. The first page is the home page. List the top-level \
+"sections": ["<id>"], "description": "One sentence for Google about this page"}}]}} splits the site into separate pages. The first page is the home page. List the top-level \
 section ids for each page; the navbar and footer show on every page. Send it again with the full list to change \
 pages, or with "pages": [] to go back to one page. Make sure the navbar has one link per page, with the page name \
-as its text.
+as its text. Give each page a short English "slug" and a "description", also for pages with Arabic names.
 - An "add" op may carry "page": "<page name>" to put a new top-level section on that page. Sections you add in \
 the same answer have no id yet, so send the "pages" op first (their "sections" may be empty) and then add each \
 new section with its "page".

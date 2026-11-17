@@ -36,10 +36,24 @@ def _pages():
 def test_pages_get_safe_unique_addresses():
     pages = site_pages.clean_pages([{"name": "Home"}, {"name": "من نحن"}, {"name": "API"}, {"name": "api"},
                                     {"name": " "}, "x"])
-    assert [(p.name, p.slug) for p in pages] == [("Home", ""), ("من نحن", "page-2"), ("API", "api-page"),
+    assert [(p.name, p.slug) for p in pages] == [("Home", ""), ("من نحن", "about"), ("API", "api-page"),
                                                  ("api", "api-page-2")]
     assert site_pages.clean_pages([{"name": "Home"}]) is None
     assert site_pages.clean_pages([]) is None
+
+
+def test_arabic_page_names_get_readable_addresses():
+    pages = site_pages.clean_pages([{"name": "الرئيسية"}, {"name": "تواصل معنا"}, {"name": "خدمات التوصيل"},
+                                    {"name": "المعرض", "slug": "Our Gallery"}])
+    assert [p.slug for p in pages] == ["", "contact", "khdmat-al-twsyl", "our-gallery"]
+
+
+def test_each_page_has_its_own_description():
+    style = PageStyle(description="Home décor from Ramallah", pages=site_pages.clean_pages([
+        {"name": "Home", "sections": ["u:hero"]},
+        {"name": "About us", "slug": "about", "sections": ["u:story"], "description": "How Zeitouna Home began"}]))
+    assert 'content="Home décor from Ramallah"' in render_html(_site(), "clean", style, current="")
+    assert 'content="How Zeitouna Home began"' in render_html(_site(), "clean", style, current="about")
 
 
 def test_each_page_shows_its_sections_with_the_shared_navbar_and_footer():
@@ -134,5 +148,10 @@ def test_published_pages_each_have_their_own_address(monkeypatch):
         assert about.status_code == 200 and "Our story" in about.text
         assert 'rel="canonical" href="http://zeitouna-pages.localhost:8000/about/"' in about.text
         assert client.get("/sites/zeitouna-pages/about").status_code == 200
+        sitemap = client.get("/sitemap.xml", headers=host)
+        assert sitemap.headers["content-type"].startswith("application/xml")
+        assert "<loc>http://zeitouna-pages.localhost:8000/about</loc>" in sitemap.text
+        robots = client.get("/robots.txt", headers=host).text
+        assert "Sitemap: http://zeitouna-pages.localhost:8000/sitemap.xml" in robots
         assert client.get("/missing", headers=host).status_code == 404
         assert client.get("/..%2Fsecret", headers=host).status_code == 404

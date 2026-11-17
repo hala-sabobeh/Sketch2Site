@@ -577,7 +577,8 @@ def _split_pages(tree: LayoutNode, page: PageStyle, current: str | None
         if other is not None and other != slug:
             link_targets[node_id] = f"{PAGE_LINK}{site_pages.page_href(other)}#{target}"
     name = next(p.name for p in pages if p.slug == slug)
-    this_page = {"name": name, "slug": slug}
+    description = next(p.description for p in pages if p.slug == slug)
+    this_page = {"name": name, "slug": slug, "description": description}
     return site_pages.page_tree(tree, page, slug), site_pages.page_href(slug), this_page, anchors, link_targets
 
 
@@ -596,6 +597,7 @@ def _render_page(tree: LayoutNode, page: PageStyle, pairs: dict[str, str], proje
     title = escape(page.title or "My site")
     if this_page and this_page["slug"]:
         title = escape(f"{this_page['name']} | {page.title or 'My site'}")
+        page = page.model_copy(update={"description": this_page["description"]})
     render = lambda node, layout: _render(node, layout, anchors, link_targets, page.logo_image, project_id)
     sidebars = [c for c in tree.children if c.type == "sidebar"]
     if sidebars:

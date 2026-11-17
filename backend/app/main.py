@@ -5,14 +5,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.api import images, orders, projects, versions, widgets
 from app.config import settings
 from app.db.database import init_db
 from app.llm.client import llm
-from app.publish.local import read_site
+from app.publish.local import read_site, read_site_file
 from app.realtime import ws
 from app.realtime.session import manager
 
@@ -75,7 +75,11 @@ async def published_sites(request: Request, call_next):
         return await call_next(request)
     name = _site_from_host(request.headers.get("host", ""))
     if name is not None:
-        html = read_site(name, request.url.path.strip("/"))
+        path = request.url.path.strip("/")
+        found = read_site_file(name, path)
+        if found is not None:
+            return Response(found[0], media_type=found[1])
+        html = read_site(name, path)
         if html is None:
             return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
         return HTMLResponse(html, headers=PUBLISHED_HEADERS)

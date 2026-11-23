@@ -270,7 +270,7 @@ FIX_NOTE = ("Some edits in your answer to this message did not apply:\n{problems
             "The current page above already includes the edits that worked. Send only the edits that finish "
             "the request, using ids from the current page. Keep \"reply\" to one short sentence.")
 KNOWN_OPS = {"css", "style", "reset", "html", "text", "retype", "remove", "add", "move", "title", "pages",
-             "description", "theme", "undo"}
+             "description", "theme", "undo", "facts"}
 
 
 def clean_facts(raw: object) -> dict[str, str]:
@@ -626,6 +626,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
     ids = {n.id for n in tree.walk()}
     widgets = {n.id for n in tree.walk() if n.type == "widget"}
     images = {n.id for n in tree.walk() if n.type == "image"}
+    shared = {n.type for n in tree.children if n.type in site_pages.SHARED_TYPES}
     budget = [MAX_ADDED_NODES]
 
     def patch_for(node_id: str) -> NodePatch:
@@ -703,9 +704,15 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                 ok = True
             elif kind == "add":
                 node = _build_node(op.get("node"), 1, budget)
-                if node is not None:
+                inside = op.get("inside") if op.get("inside") in ids else None
+                split = bool(site_pages.active(user.page)) or "page" in op
+                if node is not None and inside is None and split and node.type in shared:
+                    log.info("skipping a second %s, one already shows on every page", node.type)
+                    ok = True
+                elif node is not None:
                     after = op.get("after") if op.get("after") in ids else None
-                    inside = op.get("inside") if op.get("inside") in ids else None
+                    if inside is None and node.type in site_pages.SHARED_TYPES:
+                        shared.add(node.type)
                     position = "top" if op.get("position") == "top" else "bottom"
                     user.additions.append(Addition(node=node, position=position, after=after, inside=inside))
                     home = site_pages.find(user.page, op.get("page")) if inside is None else None
@@ -715,6 +722,8 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     ok = True
             elif kind == "move" and target in ids and target != "page":
                 ok = _move(user, target, op, ids)
+            elif kind == "facts":
+                ok = True
             elif kind == "pages" and isinstance(op.get("pages"), list):
                 user.page.pages = site_pages.clean_pages(op["pages"])
                 ok = True

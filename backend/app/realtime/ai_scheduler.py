@@ -148,6 +148,9 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             photos_removed += removed
             if removed and op.get("op") == "html":
                 continue
+            if op.get("op") == "facts":
+                learned.update(edit.clean_facts(op.get("facts") if isinstance(op.get("facts"), dict) else op))
+                continue
             if op.get("op") == "undo":
                 async with session.lock:
                     target = session.undo_target()
@@ -252,7 +255,8 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             await session.broadcast(session.preview_payload("preview.ai"))
             result = edit.ChatResult(reply=edit.fallback_text("incomplete", text), model=result.model)
         reply, is_question, model = result.reply, result.is_question, result.model
-        suggestions, learned = result.suggestions, result.facts
+        suggestions = result.suggestions
+        learned.update(result.facts)
     else:
         if raw is None:
             recovered, was_question = edit.recover_reply(info.text)
@@ -260,7 +264,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         reply = raw.get("reply") if isinstance(raw.get("reply"), str) and raw.get("reply").strip() else ""
         is_question = bool(raw.get("is_question"))
         suggestions = edit.clean_suggestions(raw.get("suggestions"))
-        learned = edit.clean_facts(raw.get("facts"))
+        learned.update(edit.clean_facts(raw.get("facts")))
         if not light and raw.get("edits") and isinstance(raw["edits"], list) and len(raw["edits"]) > received:
             late = [e for e in raw["edits"][received:] if isinstance(e, dict)]
             received += len(late)

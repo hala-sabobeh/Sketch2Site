@@ -167,7 +167,7 @@ pages, or with "pages": [] to go back to one page. Make sure the navbar has one 
 as its text. Give each page a short English "slug" and a "description", also for pages with Arabic names.
 - An "add" op may carry "page": "<page name>" to put a new top-level section on that page. Sections you add in \
 the same answer have no id yet, so send the "pages" op first (their "sections" may be empty) and then add each \
-new section with its "page".
+new section with its "page". Add the navbar and the footer once, without "page": they already show on every page.
 - {{"op": "undo"}} goes back to the version before the last change. Use it alone for "undo", "put it back", \
 "رجعها زي ما كانت". To undo one specific older change, change that thing back with normal edits instead.
 - {{"op": "reset"}} clears everything built from chat so far (use it first when the user wants a \

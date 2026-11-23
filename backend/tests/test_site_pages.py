@@ -155,3 +155,28 @@ def test_published_pages_each_have_their_own_address(monkeypatch):
         assert "Sitemap: http://zeitouna-pages.localhost:8000/sitemap.xml" in robots
         assert client.get("/missing", headers=host).status_code == 404
         assert client.get("/..%2Fsecret", headers=host).status_code == 404
+
+
+def test_a_navbar_and_footer_per_page_are_kept_once():
+    def add(page, kind, heading=None):
+        children = [{"type": "heading", "text": heading}] if heading else [{"type": "paragraph", "text": "Zeitouna Home"}]
+        return {"op": "add", "page": page, "node": {"type": kind, "children": children}}
+
+    user = Overlay()
+    empty = _node("page", "page")
+    ops = [{"op": "pages", "pages": [{"name": "Home"}, {"name": "About us", "slug": "about"}]},
+           add("Home", "navbar"), add("Home", "section", "Handmade in Palestine"), add("Home", "footer"),
+           add("About us", "navbar"), add("About us", "section", "Our story"), add("About us", "footer")]
+    result = edit.apply_edits(ops, user, empty)
+    assert result.applied == len(ops) and result.problems == []
+    assert [a.node.type for a in user.additions] == ["navbar", "section", "footer", "section"]
+    from app.pipeline.compose import compose
+    tree, style = compose(empty, Overlay(), user)
+    about = render_html(tree, "clean", style, current="about")
+    assert about.count("<nav") == 1 and about.count("<footer") == 1 and "Our story" in about
+    assert "Handmade in Palestine" in render_html(tree, "clean", style, current="")
+
+
+def test_a_facts_entry_in_the_edits_is_not_an_error():
+    result = edit.apply_edits([{"op": "facts", "facts": {"phone": "059 000 1234"}}], Overlay(), _site())
+    assert result.applied == 1 and result.problems == []

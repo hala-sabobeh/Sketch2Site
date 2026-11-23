@@ -6,6 +6,28 @@ The language models never write the final page directly. They produce validated 
 
 ## Demo
 
+### Hala's Café: from a drawing to a five-page site
+
+[![Hala's Café demo](demo/halas-cafe-poster.jpg)](demo/halas-cafe-demo.mp4)
+
+**[Watch the café demo (about 3 minutes, MP4)](demo/halas-cafe-demo.mp4).** A café on Al-Irsal Street, Ramallah, starts from a hand-drawn layout:
+
+1. Boxes drawn on the canvas appear in the preview as they are drawn, and a box reading "Map: Al-Irsal Street, Ramallah" becomes a Google map.
+2. The logo is added, then one brief with the menu, prices, hours and design wishes turns the drawing into the site.
+3. The site is split into five pages (home, menu, gallery, about us, contact), each with its own address.
+4. A photo from the computer becomes the hero image, and four attached photos fill the gallery.
+5. A photo of a printed drinks menu is read and added to the menu page with its prices.
+6. A Wikipedia link becomes a section on the tradition of Arabic coffee.
+7. A question about Instagram posts is answered without changing the page.
+8. A booking form reuses the phone, address and hours given earlier.
+9. A dark theme is undone, and the next request keeps the light design.
+10. The styles, an order cart, the version history, Arabic translation and the phone view.
+11. The site is approved, published, toured page by page, and a customer order reaches the inbox.
+
+Waiting for the models is sped up. The café, phone number and reviews are made up. Photos from Wikimedia Commons: [Latte art on cappuccino](https://commons.wikimedia.org/wiki/File:Latte_art_on_cappuccino_(Unsplash).jpg) (CC0), [A dallah of Arabic coffee](https://commons.wikimedia.org/wiki/File:A_dallah_of_Arabic_coffee.jpg) (CC BY 2.0), [Knafeh khishneh](https://commons.wikimedia.org/wiki/File:Knafeh_khishneh.jpg) (CC BY-SA 4.0), [Zaatar Mankousheh](https://commons.wikimedia.org/wiki/File:Zaatar_Mankousheh.jpg) (CC BY-SA 4.0) and [Homemade Mint Lemonade](https://commons.wikimedia.org/wiki/File:Homemade_Mint_Lemonade,Bangladesh.jpg) (CC BY-SA 4.0).
+
+### Home décor shop: built from the chat
+
 [![Sketch2Site demo preview](demo/preview.gif)](demo/sketch2site-demo.mp4)
 
 **[Watch the demo (about 95 seconds, MP4)](demo/sketch2site-demo.mp4).** In one session, a home décor shop in Ramallah gets its website:

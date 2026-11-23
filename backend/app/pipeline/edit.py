@@ -311,6 +311,12 @@ def facts_note(facts: dict[str, str]) -> str:
             "across the page, and never invent other contact details:\n" + lines)
 
 
+def undone_note(undone: list[str]) -> str:
+    lines = "\n".join(f"- {request[:160]}" for request in undone)
+    return ("The user undid what you did for these recent requests, newest first. Do not make those changes again "
+            "unless the user asks for them again, and take a different approach to similar requests:\n" + lines)
+
+
 def fix_note(problems: list[str]) -> str:
     return FIX_NOTE.format(problems="\n".join(f"- {p}" for p in problems[:8]))
 
@@ -383,7 +389,7 @@ def ask_messages(tree: LayoutNode, history: list[dict], message: str,
 def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: list[dict],
                    message: str, images: list[str] | None = None,
                    attached: list[str] | tuple[str, ...] = (), context: str = "",
-                   facts: dict[str, str] | None = None) -> list[dict]:
+                   facts: dict[str, str] | None = None, undone: list[str] | None = None) -> list[dict]:
     msgs: list[dict] = [{"role": "system", "content": CHAT_SYSTEM}]
     for m in history[-HISTORY_LIMIT:]:
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
@@ -395,6 +401,8 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
         request += pages + "\n\n"
     if facts:
         request += facts_note(facts) + "\n\n"
+    if undone:
+        request += undone_note(undone) + "\n\n"
     request += f"User: {message or IMAGE_ONLY_MESSAGE}"
     if is_only_drawing(tree):
         request += "\n\n" + DRAWING_NOTE
@@ -413,8 +421,8 @@ def build_messages(tree: LayoutNode, page: PageStyle, theme_id: str, history: li
 async def run_chat(client: LLMClient, tree: LayoutNode, page: PageStyle, theme_id: str,
                    history: list[dict], message: str, images: list[str] | None = None,
                    attached: list[str] | tuple[str, ...] = (), context: str = "",
-                   facts: dict[str, str] | None = None) -> ChatResult:
-    messages = build_messages(tree, page, theme_id, history, message, images, attached, context, facts)
+                   facts: dict[str, str] | None = None, undone: list[str] | None = None) -> ChatResult:
+    messages = build_messages(tree, page, theme_id, history, message, images, attached, context, facts, undone)
     try:
         raw, res = await client.complete_json("chat_vision" if images else "chat", messages, temperature=0.3, max_tokens=8000,
                                               use_cache=False)

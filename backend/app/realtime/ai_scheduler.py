@@ -12,7 +12,7 @@ from app.pipeline import web_reader
 from app.llm.client import LLMError, StreamInfo, is_free_model, llm, parse_json
 from app.pipeline import ai_enrich, edit
 from app.pipeline.tree_diff import changed_sections, diff_trees
-from app.realtime.session import ProjectSession, manager
+from app.realtime.session import CHAT_LABEL, ProjectSession, manager
 
 log = logging.getLogger("sketch2site.ai")
 DRAFT_INTERVAL_S = 0.12
@@ -125,7 +125,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         messages = edit.ask_messages(tree, history, text, session.facts)
     else:
         messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context,
-                                       session.facts)
+                                       session.facts, session.undone)
     applied = 0
     received = 0
     skipped = 0
@@ -153,8 +153,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                 continue
             if op.get("op") == "undo":
                 async with session.lock:
-                    target = session.undo_target()
-                    version = await asyncio.to_thread(session.restore_version, target) if target else None
+                    version = await asyncio.to_thread(session.undo_last)
                 if version:
                     undone = True
                     applied += 1
@@ -233,7 +232,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             problems.clear()
     if raw is None and received == 0:
         try:
-            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached, context, session.facts)
+            result = await edit.run_chat(llm, tree, page, session.theme_id, history, text, images, attached, context, session.facts, session.undone)
         except LLMError as exc:
             if partial is not None:
                 result = edit.ChatResult(reply="")
@@ -277,7 +276,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
         try:
             retry = await edit.run_chat(llm, tree, page, session.theme_id, history,
                                         f"{text}\n\n{edit.MISSING_EDITS_NOTE}", images, attached, context,
-                                        session.facts)
+                                        session.facts, session.undone)
         except LLMError:
             retry = None
         if retry is not None and retry.edits:
@@ -297,7 +296,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             current, current_page = session.composed()
         try:
             fix = await edit.run_chat(llm, current, current_page, session.theme_id, history,
-                                      f"{text}\n\n{edit.fix_note(failed)}", images, attached, context, session.facts)
+                                      f"{text}\n\n{edit.fix_note(failed)}", images, attached, context, session.facts, session.undone)
         except LLMError:
             fix = None
         if fix is not None and fix.edits:
@@ -321,7 +320,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                 await session.broadcast(session.preview_payload("preview.ai"))
     if applied and not undone:
         async with session.lock:
-            await asyncio.to_thread(session.create_version, f"Chat: {text[:80]}")
+            await asyncio.to_thread(session.create_version, f"{CHAT_LABEL} {text[:80]}")
         await session.broadcast({"type": "versions.changed"})
     if photos_removed and not applied:
         reply = edit.fallback_text("needs_photo", text)

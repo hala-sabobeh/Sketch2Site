@@ -22,6 +22,9 @@ from app.schemas import LayoutNode, NodePatch, Overlay, PageStyle, Shape
 log = logging.getLogger("sketch2site.session")
 
 
+CHAT_LABEL = "Chat:"
+UNDONE_LIMIT = 5
+
 class ProjectSession:
     def __init__(self, project: Project):
         self.project_id = project.id
@@ -39,6 +42,7 @@ class ProjectSession:
         self.doc: dict | None = state.get("doc")
         self.facts: dict[str, str] = dict(state.get("facts") or {})
         self.preview_page = ""
+        self.undone: list[str] = [str(t) for t in state.get("undone") or []][:UNDONE_LIMIT]
         self.png: str | None = None
         self.seq = 0
         self.dirty = False
@@ -147,6 +151,7 @@ class ProjectSession:
             "user": self.user_overlay.model_dump(exclude_defaults=True),
             "doc": self.doc,
             "facts": self.facts,
+            "undone": self.undone,
         }
 
     def persist(self) -> None:
@@ -231,6 +236,19 @@ class ProjectSession:
         self.dirty = False
         self.persist()
         return out
+
+    def undo_last(self) -> dict[str, Any] | None:
+        target = self.undo_target()
+        if target is None:
+            return None
+        current = next((v for v in self.list_versions() if v["id"] == self.current_version_id), None)
+        label = current["label"] if current and not self.dirty else ""
+        version = self.restore_version(target)
+        if version and label.startswith(CHAT_LABEL):
+            request = label[len(CHAT_LABEL):].strip()
+            self.undone = [request, *(t for t in self.undone if t != request)][:UNDONE_LIMIT]
+            self.persist()
+        return version
 
     def undo_target(self) -> int | None:
         versions = self.list_versions()

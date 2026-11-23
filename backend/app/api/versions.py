@@ -47,10 +47,9 @@ async def restore_version(project_id: str, version_id: int) -> dict:
 async def undo(project_id: str) -> dict:
     session = get_session(project_id)
     async with session.lock:
-        target = session.undo_target()
-        if target is None:
+        version = session.undo_last()
+        if version is None:
             raise HTTPException(409, "nothing to undo")
-        version = session.restore_version(target)
     await _after_restore(session)
     return version
 

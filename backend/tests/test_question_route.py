@@ -26,7 +26,7 @@ def test_the_short_request_lists_sections_not_the_whole_page():
                                                         LayoutNode(id="u:p", type="paragraph", text="Fresh bread")])])
     messages = edit.ask_messages(tree, [], "What should I add?", {"phone": "059 000 1234"})
     request = messages[-1]["content"]
-    assert '- section: "Our menu"' in request and "Fresh bread" not in request and "u:s" not in request
+    assert '- section: "Our menu" (Fresh bread)' in request and "u:s" not in request
     assert "- phone: 059 000 1234" in request
     assert len(messages[0]["content"]) < 5000
 

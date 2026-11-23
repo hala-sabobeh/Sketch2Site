@@ -364,11 +364,35 @@ def is_plain_question(message: str, attached: list[str] | tuple[str, ...] = ()) 
     return text.endswith(("?", "؟")) or words[0] in QUESTION_WORDS
 
 
+EXCERPT_CHARS = 220
+EXCERPTS_TOTAL = 3000
+HTML_TAG_RE = re.compile(r"<style\b.*?</style>|<script\b.*?</script>|<[^>]+>", re.IGNORECASE | re.DOTALL)
+NO_EXCERPT_TYPES = {"heading", "logo", "image", "map", "video", "widget"}
+
+
+def _excerpt(node: LayoutNode, heading: str | None) -> str:
+    parts = []
+    for n in node.walk():
+        if n.type in NO_EXCERPT_TYPES:
+            continue
+        text = HTML_TAG_RE.sub(" ", n.html) if n.html else n.text
+        text = " ".join((text or "").split())
+        if text and text != heading:
+            parts.append(text)
+    excerpt = " · ".join(parts)
+    return excerpt if len(excerpt) <= EXCERPT_CHARS else excerpt[:EXCERPT_CHARS].rsplit(" ", 1)[0] + "..."
+
+
 def section_list(tree: LayoutNode) -> str:
-    lines = []
+    lines, used = [], 0
     for child in tree.children:
         heading = next((n.text for n in child.walk() if n.type in {"heading", "logo"} and n.text), None)
-        lines.append(f"- {child.type}" + (f': "{heading[:80]}"' if heading else ""))
+        line = f"- {child.type}" + (f': "{heading[:80]}"' if heading else "")
+        excerpt = _excerpt(child, heading) if used < EXCERPTS_TOTAL else ""
+        if excerpt:
+            line += f" ({excerpt})"
+            used += len(excerpt)
+        lines.append(line)
     return "\n".join(lines) or "(the page is empty)"
 
 
@@ -379,7 +403,7 @@ def ask_messages(tree: LayoutNode, history: list[dict], message: str,
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
                      "content": m["text"][:HISTORY_CHARS]})
     request = (f"Current year: {date.today().year}\nReply language: {reply_language(message)}\n"
-               f"Sections on the page:\n{section_list(tree)}\n\n")
+               f"Sections on the page, with excerpts:\n{section_list(tree)}\n\n")
     if facts:
         request += facts_note(facts) + "\n\n"
     msgs.append({"role": "user", "content": request + f"User: {message}"})

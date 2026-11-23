@@ -18,6 +18,7 @@ ARABIC_PAGE_NAMES = {
     "الأسعار": "prices", "الاسعار": "prices", "الحجز": "booking", "احجز": "booking", "المدونة": "blog",
     "الفريق": "team", "فريقنا": "team", "العروض": "offers", "الأسئلة الشائعة": "faq", "الأسئلة": "faq",
     "الطلب": "order", "اطلب": "order", "الموقع": "location", "موقعنا": "location", "التقييمات": "reviews",
+    "عنا": "about", "معرض الصور": "gallery", "زورونا": "contact",
 }
 ARABIC_LETTERS = dict(zip(
     "ابتثجحخدذرزسشصضطظعغفقكلمنهويىةءأإآؤئ",
@@ -25,12 +26,30 @@ ARABIC_LETTERS = dict(zip(
      "q", "k", "l", "m", "n", "h", "w", "y", "a", "a", "", "a", "i", "a", "o", "e"]))
 
 
+HARAKAT_RE = re.compile("[ً-ْـ]")
+
+
 def _ascii_slug(text: str) -> str:
-    known = ARABIC_PAGE_NAMES.get(" ".join(text.split()))
+    text = " ".join(HARAKAT_RE.sub("", text).split())
+    known = ARABIC_PAGE_NAMES.get(text)
     if known:
         return known
-    text = "".join(ARABIC_LETTERS.get(ch, ch) for ch in text.replace("ال", "al-", 1) if ch not in "ًٌٍَُِّْ")
+    text = "".join(ARABIC_LETTERS.get(ch, ch) for ch in text.replace("ال", "al-", 1))
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", text.lower())).strip("-")[:40].strip("-")
+
+
+def page_for_link(page: PageStyle, text: str) -> SitePage | None:
+    pages = active(page)
+    key = _ascii_slug(text)
+    if not pages or not key:
+        return None
+    if key == "home":
+        return pages[0]
+    for p in pages:
+        names = {name for name in (p.slug, _ascii_slug(p.name)) if name}
+        if key in names or any(name.startswith(key + "-") or key.startswith(name + "-") for name in names):
+            return p
+    return None
 
 
 def clean_pages(raw: object) -> list[SitePage] | None:

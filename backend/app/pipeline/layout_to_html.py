@@ -560,11 +560,11 @@ def _split_pages(tree: LayoutNode, page: PageStyle, current: str | None
         anchors, link_targets = _section_anchors(tree)
         return tree, "", None, anchors, link_targets
     slug = site_pages.current_slug(page, current)
-    page_links = {"home": site_pages.page_href("")}
-    for p in pages:
-        page_links[_slug(p.name)] = site_pages.page_href(p.slug)
-        if p.slug:
-            page_links[p.slug] = site_pages.page_href(p.slug)
+    page_links = {_slug(p.name): site_pages.page_href(p.slug) for p in pages}
+    for text in {n.text for n in tree.walk() if n.type in {"link", "button"} and n.text}:
+        linked = site_pages.page_for_link(page, text)
+        if linked is not None:
+            page_links[_slug(text)] = site_pages.page_href(linked.slug)
     anchors, link_targets = _section_anchors(tree, page_links)
     owner = site_pages.assignment(tree, page)
     anchor_page: dict[str, str] = {}

@@ -180,3 +180,14 @@ def test_a_navbar_and_footer_per_page_are_kept_once():
 def test_a_facts_entry_in_the_edits_is_not_an_error():
     result = edit.apply_edits([{"op": "facts", "facts": {"phone": "059 000 1234"}}], Overlay(), _site())
     assert result.applied == 1 and result.problems == []
+
+
+def test_translated_navbar_links_still_open_their_pages():
+    site = _site()
+    for node, text in zip(site.children[0].children[1:], ["الرئيسية", "عنّا", "زورونا"]):
+        node.text = text
+    style = PageStyle(pages=site_pages.clean_pages([
+        {"name": "Home", "sections": ["u:hero"]}, {"name": "About us", "slug": "about", "sections": ["u:story"]},
+        {"name": "Contact", "sections": ["u:visit"]}]))
+    html = render_html(site, "clean", style, current="about")
+    assert '<a href="./"' in html and '<a href="about" aria-current="page"' in html and '<a href="contact"' in html

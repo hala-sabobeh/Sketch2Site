@@ -114,7 +114,9 @@ def page_tree(tree: LayoutNode, page: PageStyle, slug: str) -> LayoutNode:
     if not owner:
         return tree
     kept = [c for c in tree.children if c.type in SHARED_TYPES or owner.get(c.id) == slug]
-    return tree.model_copy(update={"children": kept})
+    footers = [c for c in kept if c.type == "footer"]
+    body = [c for c in kept if c.type != "footer"]
+    return tree.model_copy(update={"children": body + footers})
 
 
 def current_slug(page: PageStyle, wanted: str | None) -> str:

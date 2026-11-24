@@ -191,3 +191,12 @@ def test_translated_navbar_links_still_open_their_pages():
         {"name": "Contact", "sections": ["u:visit"]}]))
     html = render_html(site, "clean", style, current="about")
     assert '<a href="./"' in html and '<a href="about" aria-current="page"' in html and '<a href="contact"' in html
+
+
+def test_the_footer_stays_last_when_sections_are_added_after_it():
+    site = _site()
+    site.children.append(_node("u:menu", "section", children=[_node("u:mh", "heading", "Hot drinks")]))
+    style = PageStyle(pages=site_pages.clean_pages([
+        {"name": "Home", "sections": ["u:hero"]}, {"name": "Menu", "sections": ["u:menu"]}]))
+    html = render_html(site, "clean", style, current="menu")
+    assert html.index("Hot drinks") < html.index("<footer")

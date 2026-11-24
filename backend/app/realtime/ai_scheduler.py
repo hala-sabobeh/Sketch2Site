@@ -93,11 +93,15 @@ async def _guarded_chat(session: ProjectSession, text: str, images: tuple[str, .
         await asyncio.wait_for(_run_chat(session, text, images), settings.chat_timeout_s)
     except asyncio.CancelledError:
         raise
-    except Exception:  # noqa: BLE001
-        log.exception("chat turn failed")
+    except Exception as exc:  # noqa: BLE001
+        timed_out = isinstance(exc, TimeoutError)
+        if timed_out:
+            log.warning("chat turn took longer than %ss and was stopped", settings.chat_timeout_s)
+        else:
+            log.exception("chat turn failed")
         session.dirty = True
         await asyncio.to_thread(session.persist)
-        reply = edit.fallback_text("crashed", text)
+        reply = edit.fallback_text("timed_out" if timed_out else "crashed", text)
         await asyncio.to_thread(session.add_message, "assistant", reply)
         await session.broadcast({"type": "chat.reply", "text": reply, "is_question": False, "applied": 0,
                                  "error": True})

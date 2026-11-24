@@ -100,6 +100,7 @@ a:focus-visible,.btn:focus-visible,.input:focus-visible{outline:2px solid var(--
   font-weight:800;font-size:1.25rem;text-decoration:none;color:var(--text)}
 .logo-mark{width:30px;height:30px;border-radius:50%;background:var(--accent);flex:none}
 .logo-image{width:36px;height:36px;object-fit:contain;flex:none}
+.page img:not(.logo-image){max-height:min(560px,75vh)!important;object-fit:cover}
 .section[id]{scroll-margin-top:90px}
 .navbar a:hover,.navbar a:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:5px}
 .navbar a[aria-current=page]{color:var(--accent);font-weight:600}

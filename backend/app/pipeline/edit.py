@@ -232,6 +232,9 @@ FALLBACKS = {
     "crashed": ("Something went wrong while I was working on that. Anything already on the page is saved. "
                 "Please try again.",
                 "صار خطأ وأنا بشتغل على طلبك. اللي ظهر بالصفحة محفوظ. جرّب مرة تانية."),
+    "timed_out": ("The AI took too long to answer, so I stopped waiting. Anything already on the page is saved. "
+                  "Please send it again.",
+                  "الذكاء الاصطناعي طوّل كتير بالرد، فوقفت. اللي ظهر بالصفحة محفوظ. ابعت طلبك مرة تانية."),
     "slow_down": ("That's a lot of requests in a short time. Please wait a minute.",
                   "طلبات كتير بوقت قصير. استنى دقيقة لو سمحت."),
     "reading": ("Reading {url}...", "عم بقرأ {url}..."),
@@ -254,7 +257,8 @@ def with_attachments(text: str, addresses: list[str] | tuple[str, ...]) -> str:
 DRAWING_NOTE = ("Note: the page so far is only the user's drawing. If this message asks for a site or for "
                 "sections, build it on the drawing: give each drawn box its real content by its shape: id (text "
                 "ops, or add with inside), keep the drawn order, use a drawn top bar as the navbar, and add the "
-                "other sections after the drawn ones. Remove a drawn box only when nothing fits it.")
+                "other sections after the drawn ones. Remove a drawn box only when nothing fits it. Never add a "
+                "second hero, heading or map that repeats a drawn box: put that content inside the drawn box.")
 
 
 def is_only_drawing(tree: LayoutNode) -> bool:

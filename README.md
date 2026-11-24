@@ -8,14 +8,14 @@ The language models never write the final page directly. They produce validated 
 
 ### Hala's Café: from a drawing to a five-page site
 
-[![Hala's Café demo](demo/halas-cafe-poster.jpg)](demo/halas-cafe-demo.mp4)
+[![Hala's Café demo preview](demo/halas-cafe-preview.gif)](demo/halas-cafe-demo.mp4)
 
-**[Watch the café demo (about 3 minutes, MP4)](demo/halas-cafe-demo.mp4).** A café on Al-Irsal Street, Ramallah, starts from a hand-drawn layout:
+**[Watch the café demo (about 4 minutes, MP4)](demo/halas-cafe-demo.mp4).** A café on Al-Irsal Street, Ramallah, starts from a hand-drawn layout:
 
 1. Boxes drawn on the canvas appear in the preview as they are drawn, and a box reading "Map: Al-Irsal Street, Ramallah" becomes a Google map.
-2. The logo is added, then one brief with the menu, prices, hours and design wishes turns the drawing into the site.
+2. The logo is added, then one brief with the menu, prices, hours and the look (cream and espresso, italic serif headings, pill buttons, rounded cards) turns the drawing into the site: a split hero, highlights, drink and sweet cards, reviews and a visit section.
 3. The site is split into five pages (home, menu, gallery, about us, contact), each with its own address.
-4. A photo from the computer becomes the hero image, and four attached photos fill the gallery.
+4. Attached photos go where they belong: the hero image, each drink and sweet card, and a gallery grid.
 5. A photo of a printed drinks menu is read and added to the menu page with its prices.
 6. A Wikipedia link becomes a section on the tradition of Arabic coffee.
 7. A question about Instagram posts is answered without changing the page.
@@ -24,7 +24,7 @@ The language models never write the final page directly. They produce validated 
 10. The styles, an order cart, the version history, Arabic translation and the phone view.
 11. The site is approved, published, toured page by page, and a customer order reaches the inbox.
 
-Waiting for the models is sped up. The café, phone number and reviews are made up. Photos from Wikimedia Commons: [Latte art on cappuccino](https://commons.wikimedia.org/wiki/File:Latte_art_on_cappuccino_(Unsplash).jpg) (CC0), [A dallah of Arabic coffee](https://commons.wikimedia.org/wiki/File:A_dallah_of_Arabic_coffee.jpg) (CC BY 2.0), [Knafeh khishneh](https://commons.wikimedia.org/wiki/File:Knafeh_khishneh.jpg) (CC BY-SA 4.0), [Zaatar Mankousheh](https://commons.wikimedia.org/wiki/File:Zaatar_Mankousheh.jpg) (CC BY-SA 4.0) and [Homemade Mint Lemonade](https://commons.wikimedia.org/wiki/File:Homemade_Mint_Lemonade,Bangladesh.jpg) (CC BY-SA 4.0).
+Waiting for the models is sped up. The café, phone number and reviews are made up. Photos from Wikimedia Commons: [Latte art on cappuccino](https://commons.wikimedia.org/wiki/File:Latte_art_on_cappuccino_(Unsplash).jpg) (CC0), [A dallah of Arabic coffee](https://commons.wikimedia.org/wiki/File:A_dallah_of_Arabic_coffee.jpg) (CC BY 2.0), [Knafeh khishneh](https://commons.wikimedia.org/wiki/File:Knafeh_khishneh.jpg) (CC BY-SA 4.0), [Zaatar Mankousheh](https://commons.wikimedia.org/wiki/File:Zaatar_Mankousheh.jpg) (CC BY-SA 4.0), [Homemade Mint Lemonade](https://commons.wikimedia.org/wiki/File:Homemade_Mint_Lemonade,Bangladesh.jpg) (CC BY-SA 4.0), [Cappuccino latte art](https://commons.wikimedia.org/wiki/File:Cappuccino_latte_art_20260712_-_02.jpg) (CC BY-SA 4.0) and [Red date walnut cakes](https://commons.wikimedia.org/wiki/File:Red_date_walnut_cakes.jpg) (CC0).
 
 ### Home décor shop: built from the chat
 

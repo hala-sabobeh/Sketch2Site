@@ -4,6 +4,8 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from app.config import settings
+from app.ml import sketch_model
 from app.pipeline.layout_to_html import youtube_id
 from app.schemas import LayoutNode, Shape
 
@@ -17,6 +19,7 @@ ROLE_LABELS = {
     "sidebar": "sidebar", "سايدبار": "sidebar", "شريط جانبي": "sidebar",
     "hero": "section", "هيرو": "section",
 }
+CONTAINER_GUESSES = {"navbar", "footer", "sidebar", "section", "card"}
 
 
 @dataclass(eq=False)
@@ -30,6 +33,7 @@ class Item:
     closed: bool = False
     consumed: bool = False
     forced_type: str | None = None
+    predicted: tuple[str, float] | None = None
 
     @property
     def x(self) -> float:
@@ -221,6 +225,21 @@ def _classify_container(item: Item) -> None:
             return
 
     button_text = label or (texts[0].shape.text.strip() if len(texts) == 1 and len(others) == 1 else "")
+    guess = sketch_model.confident(item)
+    if guess == "button" and button_text and len(others) <= 1:
+        item.node_type, item.text = "button", button_text
+        for c in others:
+            c.consumed = True
+        return
+    if guess in {"input", "image"} and not others and not marks and not label:
+        item.node_type = guess
+        return
+    if guess in CONTAINER_GUESSES:
+        item.node_type = "container"
+        if label:
+            item.text = label
+        return
+
     if button_text and len(others) <= 1 and item.h <= 90 and item.w <= 360:
         item.node_type = "button"
         item.text = button_text
@@ -297,6 +316,9 @@ class _Builder:
             return "form"
         if depth > 0:
             return "card"
+        guess = sketch_model.confident(item)
+        if guess in {"navbar", "footer", "section"} or (guess == "sidebar" and len(top_level) >= 2):
+            return guess
         content_h = self.max_y - self.min_y
         content_w = self.max_x - self.min_x
         at_edge = item.x <= self.min_x + 0.1 * content_w or item.x + item.w >= self.max_x - 0.1 * content_w
@@ -420,6 +442,8 @@ def shapes_to_layout(shapes: list[Shape]) -> LayoutNode:
         return page
 
     _assign_parents(items)
+    if settings.sketch_model:
+        sketch_model.label_boxes(items)
     _classify(items)
 
     top = [i for i in items if i.parent is None and not i.consumed and i.node_type != "mark"]

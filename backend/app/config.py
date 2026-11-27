@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 60.0
     llm_max_retries: int = 3
     chat_timeout_s: float = 240.0
+    sketch_model: bool = True
     ai_enabled: bool = True
     edit_pace_s: float = 0.35
     disable_reasoning: bool = True

@@ -197,6 +197,29 @@ The interface has a drawing canvas beside a live preview, with a chat panel belo
 | Tall, narrow box at the edge | Sidebar |
 | Text with `-` or `1.` lines | List |
 
+## Machine learning
+
+Three small models run inside the backend. Two are trained here and saved as JSON, so the server reads them with plain Python and needs no extra packages.
+
+**Drawn boxes.** A random forest reads 26 measurements of each box, all relative to the drawing (size and position against the whole sketch, shape, nesting, what is inside, what sits beside it), and names it as a navbar, footer, sidebar, section, card, button, input or image. It is trained on generated sketches drawn at many sizes and with shaky lines. It only decides when it is at least 60% sure; otherwise the rules above decide. On 500 harder sketches it never saw, it labels 93.0% of boxes correctly, against 68.4% for the rules alone, and 94.2% against 57.4% on sketches drawn large.
+
+**Questions or changes.** A character n-gram TF-IDF model with logistic regression decides whether a chat message only asks something, so it can be answered with the short prompt. Character pieces cope with dialect and Arabizi spelling. It works alongside the keyword rules and never sends a message with a clear change word, a photo or a link down the short route. On 30 dialect and Arabizi messages kept out of training it catches 15 of 16 questions, against 11 for the rules, with no change sent the short way.
+
+**Photos on the right cards.** When several photos are added at once, CLIP compares each photo with the text of the card it landed on and swaps clear mix-ups, such as a lemonade on the latte card. Close calls are left as the chat placed them. This needs `fastembed` (about 600 MB of model files, downloaded once) and is skipped when it is not installed.
+
+To retrain or measure the models:
+
+```bash
+cd backend
+pip install -r requirements-ml.txt
+python -m ml.train_sketch_model
+python -m ml.evaluate_sketch_model
+python -m ml.train_request_model
+python -m ml.evaluate_request_model
+```
+
+`SKETCH_MODEL=false` and `PHOTO_MATCHING=false` turn the drawing model and photo matching off.
+
 ## Getting started
 
 Requirements: Python 3.11+ and Node.js 18+.
@@ -335,6 +358,7 @@ backend/
     api/        REST routes
     db/         Database engine and models
     llm/        Provider client, prompts, cache
+    ml/         Trained models and the code that runs them
     limits.py   Rate limits
     pipeline/   Layout, edits, composition, rendering, themes, contrast, sanitizers
     publish/    Local site publishing
@@ -343,6 +367,7 @@ backend/
     main.py     Application entry point
     schemas.py  Shared data models
   migrations/   Database migrations
+  ml/           Training data, training and evaluation scripts
   tests/
 frontend/
   src/
@@ -358,4 +383,6 @@ demo/           Demo video and preview
 - There are no user accounts yet, so access depends on the owner token and private links.
 - New orders appear inside the app. There are no email or SMS notifications.
 - Generated image areas stay placeholders until a photo is uploaded or linked; there is no image generation.
+- The drawing and request models are trained on generated sketches and hand-written messages, not on real users' work, so their accuracy on real use is still to be measured.
+- Photo matching cannot tell very similar dishes apart, such as knafeh and manakish, so it leaves those to the chat.
 - Hosting the app publicly requires a tldraw production license.

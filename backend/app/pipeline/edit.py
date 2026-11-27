@@ -107,6 +107,18 @@ def recover_reply(raw_text: str) -> tuple[str, bool]:
     return _decode_json_text(match.group(1)).strip(), match.group(2) == "true"
 
 
+CLOSED_REPLY_RE = re.compile(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)"', re.DOTALL)
+
+
+def complete_reply(raw_text: str) -> str | None:
+    """The reply text when it arrived in full, even if the JSON around it is broken."""
+    match = CLOSED_REPLY_RE.search(raw_text)
+    if match is None:
+        return None
+    reply = _decode_json_text(match.group(1)).strip()
+    return reply or None
+
+
 def partial_reply(text: str) -> str | None:
     start = REPLY_START_RE.search(text)
     if start is None:

@@ -212,6 +212,10 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                 raw, info.text = None, ""
         except LLMError:
             raw = None
+            answer = edit.complete_reply(info.text) if light and '"needs_page": true' not in info.text else None
+            if answer:
+                log.warning("repaired the short answer from %s instead of asking again", info.model)
+                raw = {"reply": answer, "is_question": False, "edits": []}
     except LLMError as exc:
         stream_error = exc
         log.warning("chat stream failed (%s), falling back", exc)

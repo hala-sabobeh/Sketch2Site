@@ -79,3 +79,18 @@ def test_a_question_that_needs_the_page_is_asked_again_in_full(monkeypatch):
     message = _ask(monkeypatch, fake, "What does my menu say?")
     assert [kind for kind, _ in fake.calls] == ["stream", "full"] and fake.calls[1][1] > 20000
     assert message["text"] == "Your menu section lists three breads."
+
+
+def test_a_complete_answer_in_broken_json_is_kept_without_asking_again(monkeypatch):
+    broken = '{"reply": "Messages from the form are in the Orders panel.", "needs_page": false, "edits": [], "suggestions": ["Add'
+    fake = QuestionLLM(broken)
+    message = _ask(monkeypatch, fake, "Where do messages from the form go?")
+    assert [kind for kind, _ in fake.calls] == ["stream"]
+    assert message["text"] == "Messages from the form are in the Orders panel."
+
+
+def test_an_answer_cut_off_midway_is_asked_again_in_full(monkeypatch):
+    fake = QuestionLLM('{"reply": "Messages from the form are in')
+    message = _ask(monkeypatch, fake, "Where do messages from the form go?")
+    assert [kind for kind, _ in fake.calls] == ["stream", "full"]
+    assert message["text"] == "Your menu section lists three breads."

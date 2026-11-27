@@ -5,7 +5,8 @@ import json
 import logging
 import time
 
-from app.api.images import image_data_url
+from app.api.images import image_data_url, image_file
+from app.ml import photo_match
 from app.config import settings
 from app.limits import limiter
 from app.pipeline import web_reader
@@ -322,6 +323,8 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             if address not in current.model_dump_json() and edit.place_photo(address, session.user_overlay, current):
                 applied += 1
                 await session.broadcast(session.preview_payload("preview.ai"))
+    if applied and len(attached) >= 2 and settings.photo_matching:
+        await _match_photos(session, attached)
     if applied and not undone:
         async with session.lock:
             await asyncio.to_thread(session.create_version, f"{CHAT_LABEL} {text[:80]}")
@@ -341,6 +344,28 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                              "suggestions": suggestions, "applied": applied})
     await session.broadcast({"type": "ai.status", "state": "done", "seq": session.seq, "model": model})
     await _tell_about_free_limit(session, model)
+
+
+async def _match_photos(session: ProjectSession, attached: tuple[str, ...]) -> None:
+    current, _ = session.composed()
+    slots = edit.photo_slots(current, attached)
+    files = [image_file(address) for address, _ in slots]
+    if len(slots) < 2 or not all(files):
+        return
+    try:
+        order = await asyncio.to_thread(photo_match.rematch, files, [words for _, words in slots])
+    except Exception:  # noqa: BLE001
+        log.exception("photo matching failed, keeping the photos where they are")
+        return
+    if not order:
+        return
+    moves = {slots[slot][0]: slots[photo][0] for slot, photo in enumerate(order) if photo != slot}
+    async with session.lock:
+        current, _ = session.composed()
+        swapped = edit.swap_photos(session.user_overlay, current, moves)
+    if swapped:
+        log.info("moved %s photos to the cards that match them", len(moves))
+        await session.broadcast(session.preview_payload("preview.ai"))
 
 
 FREE_NOTICES: dict[str, float] = {}

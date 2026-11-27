@@ -107,3 +107,8 @@ def read_image(project_id: str, name: str) -> FileResponse:
         "Cross-Origin-Resource-Policy": "cross-origin",
         "Cache-Control": "public, max-age=31536000, immutable",
     })
+
+
+def image_file(address: str) -> Path | None:
+    found = _attached_file(address)
+    return found[1] if found else None

@@ -38,7 +38,10 @@ def _insert_additions(root: LayoutNode, layers: list[Overlay]) -> None:
                 if add.inside and add.inside != root.id:
                     target = root.find(add.inside)
                     if target is not None and target.type in CONTAINER_TYPES:
-                        target.children.append(node)
+                        if add.position == "top":
+                            target.children.insert(0, node)
+                        else:
+                            target.children.append(node)
                         placed = True
                 if not placed and add.after:
                     placed = _insert_after(root, add.after, node)

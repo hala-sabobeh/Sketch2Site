@@ -1,3 +1,6 @@
-# Only needed to retrain the sketch model (python -m ml.train_sketch_model).
+# Optional extras on top of requirements.txt.
+# scikit-learn retrains the sketch model:  python -m ml.train_sketch_model
+# fastembed lets the server move photos to the cards that match them (downloads about 600 MB once).
 -r requirements.txt
 scikit-learn==1.9.1
+fastembed==0.9.1

@@ -534,6 +534,66 @@ def photos_to_place(message: str, attached: list[str] | tuple[str, ...] = ()) ->
     return found
 
 
+CARD_TEXT_TYPES = {"heading", "paragraph", "link", "button", "quote"}
+
+
+def photo_slots(tree: LayoutNode, addresses: list[str] | tuple[str, ...]) -> list[tuple[str, str]]:
+    """Each attached photo that sits in its own card, with that card's text, in page order."""
+    parents: dict[str, LayoutNode] = {}
+    for node in tree.walk():
+        for child in node.children:
+            parents[child.id] = node
+    slots: list[tuple[str, str]] = []
+    seen_photos: set[str] = set()
+    seen_cards: set[str] = set()
+    for node in tree.walk():
+        if node.type != "image" or not node.html:
+            continue
+        address = next((a for a in addresses if a in node.html), None)
+        card = parents.get(node.id)
+        while card is not None and card.type != "card":
+            card = parents.get(card.id)
+        if address is None or card is None or address in seen_photos or card.id in seen_cards:
+            continue
+        words = " ".join(n.text for n in card.walk() if n.type in CARD_TEXT_TYPES and n.text)
+        if words.strip():
+            slots.append((address, words.strip()[:120]))
+            seen_photos.add(address)
+            seen_cards.add(card.id)
+    return slots
+
+
+def swap_photos(user: Overlay, tree: LayoutNode, moves: dict[str, str]) -> int:
+    """Point every image showing an old address at its new address."""
+    ops = []
+    for node in tree.walk():
+        if node.type == "image" and node.html:
+            old = next((a for a in moves if a in node.html), None)
+            if old is not None:
+                ops.append({"op": "text", "target": node.id, "text": moves[old]})
+    return apply_edits(ops, user, tree).applied if ops else 0
+
+
+PHOTO_HOLDERS = {"card", "section", "group"}
+
+
+def _photo_into(target: str, address: str, user: Overlay, tree: LayoutNode, patch_for, ids: set[str],
+                images: set[str]) -> bool:
+    """A photo address sent as the text of a card goes in as the card's photo."""
+    holder = tree.find(target)
+    existing = next((n for n in holder.walk() if n.id in images), None) if holder else None
+    if existing is None:
+        existing = next((a.node for a in user.additions if a.inside == target and a.node.type == "image"), None)
+    if existing is not None:
+        patch_for(existing.id).html = _image_html(address, None)
+        return True
+    photo = LayoutNode(id=_new_id(), type="image", html=_image_html(address, None))
+    user.additions.append(Addition(node=photo, position="top", inside=target))
+    ids.add(photo.id)
+    images.add(photo.id)
+    return True
+
+
 def place_photo(address: str, user: Overlay, tree: LayoutNode) -> bool:
     empty = next((n for n in tree.walk() if n.type == "image" and not n.html), None)
     if empty is not None:
@@ -662,7 +722,8 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
     ids = {n.id for n in tree.walk()}
     widgets = {n.id for n in tree.walk() if n.type == "widget"}
     images = {n.id for n in tree.walk() if n.type == "image"}
-    shared = {n.type for n in tree.children if n.type in site_pages.SHARED_TYPES}
+    holders = {n.id for n in tree.walk() if n.type in PHOTO_HOLDERS}
+    shared ={n.type for n in tree.children if n.type in site_pages.SHARED_TYPES}
     budget = [MAX_ADDED_NODES]
 
     def patch_for(node_id: str) -> NodePatch:
@@ -726,6 +787,9 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                   and _image_address({"src": op["text"]})):
                 patch_for(target).html = _image_html(op["text"].strip(), None)
                 ok = True
+            elif (kind == "text" and target in holders and isinstance(op.get("text"), str)
+                  and _image_address({"src": op["text"]})):
+                ok = _photo_into(target, op["text"].strip(), user, tree, patch_for, ids, images)
             elif kind == "text" and target in ids and isinstance(op.get("text"), str):
                 patch_for(target).text = op["text"].strip()[:2000]
                 ok = True

@@ -12,6 +12,7 @@ from typing import Any
 
 from app.llm.client import LLMClient, LLMError
 from app.llm.prompts import ASK_SYSTEM, CHAT_SYSTEM, outline, page_summary
+from app.ml import request_model
 from app.pipeline import site_pages
 from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML, safe_image_src
@@ -352,13 +353,15 @@ EDIT_WORDS = {
     "bigger", "smaller", "darker", "lighter", "split", "page", "pages",
     "ضيف", "أضف", "اضف", "زيد", "غير", "غيّر", "حط", "ضع", "شيل", "احذف", "امسح", "انقل", "ابني", "اعمل",
     "سوي", "سويلي", "ترجم", "بدل", "عدل", "خلي", "صمم", "كبر", "صغر", "رجع", "قسم", "صفحة", "صفحات",
+    "ghayer", "ghayyer", "tghayer", "deef", "dif", "zeed", "7ot", "7otli", "sheel", "kabber", "sagher",
+    "e3mal", "3mal", "a3mal", "3mali", "bdi", "badi", "5alli", "khalli", "rajje3", "zabbet", "tarjem",
 }
 LINK_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
 WORD_RE = re.compile(r"[\w'’]+", re.UNICODE)
 MAX_QUESTION_CHARS = 600
 
 
-def is_plain_question(message: str, attached: list[str] | tuple[str, ...] = ()) -> bool:
+def keyword_question(message: str, attached: list[str] | tuple[str, ...] = ()) -> bool:
     text = message.strip()
     if not text or attached or len(text) > MAX_QUESTION_CHARS or LINK_RE.search(text) or is_arabizi(text):
         return False
@@ -367,6 +370,16 @@ def is_plain_question(message: str, attached: list[str] | tuple[str, ...] = ()) 
         return False
     return text.endswith(("?", "؟")) or words[0] in QUESTION_WORDS
 
+
+def asks_for_change(message: str) -> bool:
+    words = [w.lower().replace("’", "'") for w in WORD_RE.findall(message)]
+    return any(w in EDIT_WORDS or w.removeprefix("و") in EDIT_WORDS for w in words)
+
+
+def is_plain_question(message: str, attached: list[str] | tuple[str, ...] = ()) -> bool:
+    if keyword_question(message, attached):
+        return True
+    return not asks_for_change(message) and request_model.is_question(message, attached)
 
 EXCERPT_CHARS = 220
 EXCERPTS_TOTAL = 3000

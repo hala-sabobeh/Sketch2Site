@@ -126,6 +126,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     readings = await _read_links(session, text)
     context = web_reader.describe(readings)
     light = edit.is_plain_question(text, attached)
+    log.info("answering with the %s prompt", "short" if light else "full")
     if light:
         messages = edit.ask_messages(tree, history, text, session.facts)
     else:

@@ -26,6 +26,8 @@ def _merged_patch(node_id: str, layers: list[Overlay]) -> NodePatch | None:
 
 def _insert_additions(root: LayoutNode, layers: list[Overlay]) -> None:
     existing = {n.id for n in root.walk()}
+    placed_on_top: dict[str, int] = {}
+    placed_after: dict[str, str] = {}
     for layer in layers:
         pending = [add for add in layer.additions if add.node.id not in existing]
         while pending:
@@ -39,12 +41,17 @@ def _insert_additions(root: LayoutNode, layers: list[Overlay]) -> None:
                     target = root.find(add.inside)
                     if target is not None and target.type in CONTAINER_TYPES:
                         if add.position == "top":
-                            target.children.insert(0, node)
+                            index = placed_on_top.get(target.id, 0)
+                            target.children.insert(index, node)
+                            placed_on_top[target.id] = index + 1
                         else:
                             target.children.append(node)
                         placed = True
                 if not placed and add.after:
-                    placed = _insert_after(root, add.after, node)
+                    anchor = placed_after.get(add.after, add.after)
+                    placed = _insert_after(root, anchor, node) or _insert_after(root, add.after, node)
+                    if placed:
+                        placed_after[add.after] = node.id
                 if not placed:
                     if add.position == "top":
                         idx = 1 if root.children and root.children[0].type == "navbar" and node.type != "navbar" else 0

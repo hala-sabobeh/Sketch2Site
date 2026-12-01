@@ -338,6 +338,63 @@ def fix_note(problems: list[str]) -> str:
     return FIX_NOTE.format(problems="\n".join(f"- {p}" for p in problems[:8]))
 
 
+TRANSLATE_RE = re.compile(r"\btranslate\b|ترجم|\btarjem", re.IGNORECASE)
+TO_ENGLISH_RE = re.compile(r"english|انجليزي|إنجليزي|انكليزي|ingleezi|inglizi", re.IGNORECASE)
+TO_ARABIC_RE = re.compile(r"arabic|عربي|العربية|3arabi|arabi\b", re.IGNORECASE)
+TEXT_TYPES = {"heading", "paragraph", "button", "link", "list", "quote", "input", "card", "section"}
+MAX_LEFTOVERS = 30
+TRANSLATE_NOTE = ("These parts of the site are NOT translated yet; they are still in {source}. Send one edit for "
+                  "each of them that translates it to {target}: a text edit for plain parts, and an html edit "
+                  "with the full translated html for parts marked html. Keep names, prices, phone numbers, tags, "
+                  "classes and styles exactly as they are. Send only these edits and keep \"reply\" to one short "
+                  "sentence.\n{items}")
+NOTE_HTML_CHARS = 700
+
+
+def translation_target(message: str) -> str | None:
+    if not TRANSLATE_RE.search(message):
+        return None
+    if TO_ENGLISH_RE.search(message):
+        return "English"
+    if TO_ARABIC_RE.search(message) or speaks_arabic(message):
+        return "Arabic"
+    return None
+
+
+def _letters(text: str) -> tuple[int, int]:
+    arabic = sum("؀" <= ch <= "ۿ" for ch in text)
+    latin = sum(ch.isascii() and ch.isalpha() for ch in text)
+    return arabic, latin
+
+
+def untranslated(tree: LayoutNode, target: str) -> list[tuple[str, str]]:
+    """Parts whose words are still mostly in the other language."""
+    found: list[tuple[str, str]] = []
+    for node in tree.walk():
+        if node.type not in TEXT_TYPES and not node.html:
+            continue
+        if node.type in {"widget", "map", "video", "image"}:
+            continue
+        words = " ".join((HTML_TAG_RE.sub(" ", node.html) if node.html else node.text or "").split())
+        arabic, latin = _letters(words)
+        behind = latin > arabic if target == "Arabic" else arabic > latin
+        if behind and max(arabic, latin) >= 4:
+            found.append((node.id, words[:160]))
+    return found[:MAX_LEFTOVERS]
+
+
+def translate_note(tree: LayoutNode, leftovers: list[tuple[str, str]], target: str) -> str:
+    source = "English" if target == "Arabic" else "Arabic"
+    lines = []
+    for node_id, words in leftovers:
+        node = tree.find(node_id)
+        if node is not None and node.html and len(node.html) <= NOTE_HTML_CHARS:
+            lines.append(f"- [{node_id}] html: {node.html}")
+        else:
+            lines.append(f"- [{node_id}] text: {words}")
+    return TRANSLATE_NOTE.format(source=source, target=target, items="\n".join(lines))
+
+
 def describe_problem(op: dict, ids: set[str], error: str | None = None) -> str:
     kind = op.get("op")
     target = op.get("target")
@@ -599,6 +656,56 @@ def swap_photos(user: Overlay, tree: LayoutNode, moves: dict[str, str]) -> int:
     return apply_edits(ops, user, tree).applied if ops else 0
 
 
+DRAWN_PREFIX = "shape:"
+NEIGHBOURS_CHECKED = 3
+
+
+def _texts(node: LayoutNode, kinds: set[str]) -> set[str]:
+    return {" ".join(n.text.split()).casefold() for n in node.walk() if n.type in kinds and n.text}
+
+
+def _drawn_top(tree: LayoutNode) -> list[LayoutNode]:
+    """Top-level parts of the page, looking through layout groups."""
+    parts: list[LayoutNode] = []
+    for child in tree.children:
+        parts.extend(child.children if child.type == "group" else [child])
+    return parts
+
+
+def drawn_duplicates(tree: LayoutNode) -> list[str]:
+    """Drawn boxes that a section added by the chat now repeats: a second map, or a second hero."""
+    parts = _drawn_top(tree)
+    other_maps = [n for n in tree.walk() if n.type == "map" and not n.id.startswith(DRAWN_PREFIX)]
+    found: list[str] = []
+    for index, part in enumerate(parts):
+        if not part.id.startswith(DRAWN_PREFIX) or part.type in {"navbar", "footer", "sidebar"}:
+            continue
+        if part.type == "map":
+            if other_maps:
+                found.append(part.id)
+            continue
+        if part.type != "section":
+            continue
+        buttons = _texts(part, {"button"})
+        headings = _texts(part, {"heading"})
+        size = sum(1 for _ in part.walk())
+        for later in parts[index + 1:index + 1 + NEIGHBOURS_CHECKED]:
+            if later.id.startswith(DRAWN_PREFIX) or later.type != "section":
+                continue
+            shared = (buttons & _texts(later, {"button"})) or (headings & _texts(later, {"heading"}))
+            if shared and sum(1 for _ in later.walk()) >= size:
+                found.append(part.id)
+                break
+    return found
+
+
+def hide_drawn_duplicates(user: Overlay, tree: LayoutNode) -> list[str]:
+    hidden = drawn_duplicates(tree)
+    for node_id in hidden:
+        user.nodes.setdefault(node_id, NodePatch()).hidden = True
+    return hidden
+
+
 PHOTO_HOLDERS = {"card", "section", "group"}
 
 
@@ -726,6 +833,7 @@ def _move(user: Overlay, target: str, op: dict, ids: set[str]) -> bool:
 
 
 ID_PREFIXES = ("u:", "shape:", "grp:")
+PHOTO_WORDS = {"img", "image", "photo", "picture", "pic"}
 
 
 def _resolve_ids(op: dict, ids: set[str]) -> dict:
@@ -735,7 +843,14 @@ def _resolve_ids(op: dict, ids: set[str]) -> dict:
         if not isinstance(value, str) or value in ids or value == "page":
             continue
         bare = value.strip().strip("[]").strip()
-        match = bare if bare in ids else next((p + bare for p in ID_PREFIXES if p + bare in ids), None)
+        match = None
+        whole = ":".join(bare.split())
+        owner, _, last = whole.rpartition(":")
+        guesses = [bare, whole] + ([owner] if last.lower() in PHOTO_WORDS else [])
+        for guess in guesses:
+            match = guess if guess in ids else next((p + guess for p in ID_PREFIXES if p + guess in ids), None)
+            if match:
+                break
         if match:
             fixed = fixed or dict(op)
             fixed[key] = match

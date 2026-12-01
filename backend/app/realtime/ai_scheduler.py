@@ -314,6 +314,22 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             await apply(fix.edits)
         else:
             skipped += len(failed)
+    target = edit.translation_target(text)
+    if target and applied and not undone and not is_question:
+        async with session.lock:
+            current, current_page = session.composed()
+        leftovers = edit.untranslated(current, target)
+        if leftovers:
+            log.warning("%s parts are still not in %s, asking once more for them", len(leftovers), target)
+            try:
+                finish = await edit.run_chat(llm, current, current_page, session.theme_id, history,
+                                             f"{text}\n\n{edit.translate_note(current, leftovers, target)}", images, attached,
+                                             context, session.facts, session.undone)
+            except LLMError:
+                finish = None
+            if finish is not None and finish.edits:
+                received += len(finish.edits)
+                await apply(finish.edits)
     known_facts = edit.remember_facts(session.facts, text, learned)
     if known_facts != session.facts:
         session.facts = known_facts
@@ -328,6 +344,13 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             if address not in current.model_dump_json() and edit.place_photo(address, session.user_overlay, current):
                 applied += 1
                 await session.broadcast(session.preview_payload("preview.ai"))
+    if applied and not undone:
+        async with session.lock:
+            current, _ = session.composed()
+            hidden = edit.hide_drawn_duplicates(session.user_overlay, current)
+        if hidden:
+            log.info("hid %s drawn boxes that the new sections repeat", len(hidden))
+            await session.broadcast(session.preview_payload("preview.ai"))
     if applied and len(attached) >= 2 and settings.photo_matching:
         await _match_photos(session, attached)
     if applied and not undone:

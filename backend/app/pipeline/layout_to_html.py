@@ -65,6 +65,8 @@ a{color:inherit}
 .row>*{min-width:0}
 .row:not(.navbar){flex-wrap:wrap}
 .row>.section,.row>.card,.row>.group,.row>.form,.row>.footer{flex:1 1 220px;min-width:min(220px,100%)}
+.row:not(.navbar):has(>[data-type="card"]):not(:has(>:not([data-type="card"]):not(style))){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.row:not(.navbar):has(>[data-type="card"]):not(:has(>:not([data-type="card"]):not(style)))>*{min-width:0;width:auto!important}
 .row>.custom,.row>.widget{flex:1 1 320px;min-width:min(320px,100%)}
 .row>.btn,.row>.link,.row>.logo,.row>.check{align-self:center}
 .col>.btn{align-self:flex-start}

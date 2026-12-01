@@ -99,3 +99,39 @@ def test_a_photo_address_sent_as_card_text_becomes_the_card_photo():
     again, _ = compose(tree, Overlay(), user)
     photos = [n for n in again.find("u:c1").walk() if n.type == "image"]
     assert len(photos) == 1 and b in photos[0].html
+
+
+def test_several_sections_put_on_top_of_a_box_keep_the_order_they_were_sent():
+    from app.pipeline.compose import compose
+    from app.schemas import Addition
+    drawn = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="shape:box", type="section", children=[LayoutNode(id="shape:label", type="heading", text="Drawn")])])
+    user = Overlay(additions=[Addition(node=LayoutNode(id=f"u:{name}", type="section"), position="top", inside="shape:box")
+                              for name in ("hero", "drinks", "reviews")])
+    page, _ = compose(drawn, Overlay(), user)
+    assert [c.id for c in page.find("shape:box").children] == ["u:hero", "u:drinks", "u:reviews", "shape:label"]
+
+
+def test_several_sections_sent_after_the_same_box_keep_the_order_they_were_sent():
+    from app.pipeline.compose import compose
+    from app.schemas import Addition
+    drawn = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="shape:hero", type="section"), LayoutNode(id="shape:map", type="map", text="Ramallah")])
+    user = Overlay(additions=[Addition(node=LayoutNode(id=f"u:{name}", type="section"), after="shape:hero")
+                              for name in ("highlights", "drinks", "sweets", "reviews")])
+    page, _ = compose(drawn, Overlay(), user)
+    assert [c.id for c in page.children] == ["shape:hero", "u:highlights", "u:drinks", "u:sweets", "u:reviews",
+                                             "shape:map"]
+
+
+def test_a_photo_sent_to_a_cards_img_with_a_space_still_reaches_the_card():
+    from app.pipeline.compose import compose
+    a = "/api/public/images/p/" + "a" * 32 + ".jpg"
+    tree = LayoutNode(id="page", type="page", children=[
+        LayoutNode(id="u:c1", type="card", children=[LayoutNode(id="u:h", type="heading", text="Knafeh")])])
+    user = Overlay()
+    for target in ("u:c1 img", "u:c1:image"):
+        assert edit.apply_edits([{"op": "text", "target": target, "text": a}], Overlay(), tree).applied == 1
+    assert edit.apply_edits([{"op": "text", "target": "u:c1 img", "text": a}], user, tree).applied == 1
+    card, _ = compose(tree, Overlay(), user)
+    assert a in card.find("u:c1").children[0].html

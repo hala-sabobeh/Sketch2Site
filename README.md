@@ -74,39 +74,7 @@ Photos in the demo come from Wikimedia Commons: [Hebron glass display](https://c
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  subgraph Frontend [React frontend]
-    Canvas[Drawing canvas]
-    Chat[Chat panel]
-    Preview[Sandboxed preview]
-    Panels[Themes, history, publish]
-  end
-
-  subgraph Backend [FastAPI backend]
-    WS[WebSocket session]
-    REST[REST API]
-    Layout[Sketch to layout]
-    Edit[Edit engine]
-    Compose[Tree + overlays]
-    Render[Deterministic renderer]
-    Safety[HTML and CSS sanitizers]
-    LLM[LLM client]
-    Publish[Local publisher]
-  end
-
-  Canvas <--> WS
-  Chat <--> WS
-  WS --> Layout --> Compose
-  Panels <--> REST
-  WS --> LLM
-  LLM --> Provider[(OpenRouter or Ollama)]
-  LLM --> Edit --> Compose --> Safety --> Render
-  Render --> WS --> Preview
-  REST --> Publish
-  WS --> DB[(SQLite)]
-  REST --> DB
-```
+![Sketch2Site architecture](docs/architecture.svg)
 
 ### Rendering model
 

@@ -41,6 +41,7 @@ TAG_ATTRS = {
     "form": {"action"},
 }
 ORDER_ACTION_PREFIX = "/api/public/orders/"
+FORM_ACTION_PREFIXES = (ORDER_ACTION_PREFIX, "/api/public/records/")
 FIELD_TAGS = {"input", "textarea", "select"}
 SVG_ATTRS = {
     "viewbox", "d", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
@@ -111,7 +112,7 @@ class _Sanitizer(HTMLParser):
                 continue
             if not (name in allowed or name.startswith("aria-") or name.startswith("data-")):
                 continue
-            if name == "action" and not value.strip().startswith(ORDER_ACTION_PREFIX):
+            if name == "action" and not value.strip().startswith(FORM_ACTION_PREFIXES):
                 continue
             if name == "href" and not _safe_url(value, "href"):
                 value = "#"

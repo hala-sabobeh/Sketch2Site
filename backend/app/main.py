@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.api import images, orders, projects, tables, versions, widgets
+from app.api import images, orders, projects, records, tables, versions, widgets
 from app.config import settings
 from app.db.database import db_session, init_db
 from app.llm.client import llm
@@ -102,6 +102,7 @@ app.include_router(projects.router)
 app.include_router(versions.router)
 app.include_router(orders.router)
 app.include_router(tables.router)
+app.include_router(records.router)
 app.include_router(images.router)
 app.include_router(widgets.router)
 app.include_router(ws.router)

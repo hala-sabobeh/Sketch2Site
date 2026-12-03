@@ -1,4 +1,4 @@
-import type { CellValue, OrderStatus, ProjectSummary, PublishedSite, SiteOrder, SiteRecord, SiteTable, ThemeOption, VersionInfo } from '../types'
+import type { CellValue, OrderStatus, ProjectSummary, PublishedSite, SiteOrder, SiteRecord, SiteTable, TableRules, ThemeOption, VersionInfo } from '../types'
 
 export class ApiError extends Error {
   constructor(
@@ -151,6 +151,7 @@ export const api = {
     owned<SiteOrder>(id, `/orders/${orderId}`, 'PATCH', { status }),
   tables: (id: string) => owned<SiteTable[]>(id, '/tables'),
   addTable: (id: string, template: string) => owned<SiteTable>(id, '/tables', 'POST', { template }),
+  setRules: (id: string, name: string, rules: TableRules) => owned<SiteTable>(id, `/tables/${name}/rules`, 'PUT', rules),
   deleteTable: (id: string, name: string) => owned<{ ok: boolean }>(id, `/tables/${name}`, 'DELETE'),
   records: (id: string, table: string, before?: number) =>
     owned<SiteRecord[]>(id, `/tables/${table}/records${before ? `?before=${before}` : ''}`),

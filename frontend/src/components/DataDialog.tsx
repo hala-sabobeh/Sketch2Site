@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { useI18n } from '../lib/i18n'
-import type { CellValue, OrderStatus, SiteRecord, SiteTable, TableField } from '../types'
+import type { CellValue, OrderStatus, SiteRecord, SiteTable, TableField, TableRules } from '../types'
+import { TableRulesEditor } from './TableRulesEditor'
 
 interface Props {
   projectId: string
@@ -157,6 +158,14 @@ export function DataDialog({ projectId, tick, onClose }: Props) {
     URL.revokeObjectURL(link.href)
   })
 
+  const saveRules = async (rules: TableRules) => {
+    if (!table) return
+    await run(async () => {
+      const saved = await api.setRules(projectId, table.name, rules)
+      setTables((items) => items.map((item) => (item.name === saved.name ? saved : item)))
+    })
+  }
+
   const missing = TEMPLATES.filter((template) => !tables.some((item) => item.name === template.name))
   const editRow = (key: string) => (
     <tr key={key} className="bg-amber-50/50 align-top">
@@ -220,6 +229,7 @@ export function DataDialog({ projectId, tick, onClose }: Props) {
                 <button type="button" className="btn px-3 py-1 text-sm" onClick={() => void download()}>{t('Download CSV')}</button>
                 <button type="button" className="btn ms-auto px-3 py-1 text-sm text-red-700" onClick={() => void removeTable()}>{t('Delete table')}</button>
               </div>
+              <TableRulesEditor table={table} tables={tables} onSave={saveRules} />
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-line text-start text-xs text-stone-500">

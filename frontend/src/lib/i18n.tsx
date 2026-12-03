@@ -144,6 +144,18 @@ export const ARABIC: Record<string, string> = {
   'No rows yet.': 'لا توجد صفوف بعد.',
   'Show older rows': 'عرض الصفوف الأقدم',
   'Details that visitors send are deleted automatically after 90 days.': 'تُحذف البيانات التي يرسلها الزوار تلقائيًا بعد 90 يومًا.',
+  'Rules': 'القواعد',
+  'Visitors can add rows from the live site': 'يستطيع الزوار إضافة صفوف من الموقع المنشور',
+  'Limit how many fit in each slot': 'حدّ أقصى لكل موعد',
+  'At most': 'بحد أقصى',
+  'Counting': 'طريقة العدّ',
+  'rows': 'صفوف',
+  'for each': 'لكل',
+  'Take each row from stock': 'اخصم كل صف من المخزون',
+  'item from': 'الصنف من',
+  'how many from': 'الكمية من',
+  'one each': 'واحد لكل صف',
+  'Save rules': 'حفظ القواعد',
 }
 
 export function translate(lang: Lang, text: string, values: Record<string, string | number> = {}): string {

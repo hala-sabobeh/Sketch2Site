@@ -46,6 +46,7 @@ IMAGE_SVG = (
 )
 
 PAGE_IMAGE_RE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']((?:https://|/api/public/images/)[^"'\s>]+)""", re.IGNORECASE)
+TABLE_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 TAG_OR_STYLE_RE = re.compile(r"<style\b.*?</style>|<script\b.*?</script>|<[^>]+>", re.IGNORECASE | re.DOTALL)
 
 BASE_CSS = """
@@ -426,7 +427,11 @@ def _render(node: LayoutNode, parent_layout: str, anchors: dict[str, str], link_
     if t == "card":
         return f"<div{_attrs(node, f'card {box}', parent_layout)}>{inner}</div>"
     if t == "form":
-        action = f"/api/public/orders/{escape(project_id, quote=True)}" if project_id else "#"
+        table = node.props.get("table")
+        if project_id and isinstance(table, str) and TABLE_NAME_RE.fullmatch(table):
+            action = f"/api/public/records/{escape(project_id, quote=True)}/{table}"
+        else:
+            action = f"/api/public/orders/{escape(project_id, quote=True)}" if project_id else "#"
         return f'<form{_attrs(node, f"form {box}", parent_layout)} action="{action}" method="post">{inner}</form>'
     if t == "group":
         return f"<div{_attrs(node, f'group {box}', parent_layout)}>{inner}</div>"
@@ -461,7 +466,7 @@ def _render(node: LayoutNode, parent_layout: str, anchors: dict[str, str], link_
         field_names[base_name] = field_names.get(base_name, 0) + 1
         name = base_name if field_names[base_name] == 1 else f"{base_name}-{field_names[base_name]}"
         input_type = node.props.get("input_type")
-        if input_type not in {"text", "email", "tel", "number", "checkbox"}:
+        if input_type not in {"text", "email", "tel", "number", "checkbox", "date", "time"}:
             input_type = "checkbox" if node.props.get("checkbox") else "text"
         required = " required" if node.props.get("required") else ""
         if node.props.get("checkbox"):

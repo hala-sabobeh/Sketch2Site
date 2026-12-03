@@ -42,10 +42,17 @@ export interface TableField {
 
 export type CellValue = string | number | boolean
 
+export interface TableRules {
+  visitors: boolean
+  capacity: { per: string[]; limit: number; sum_field: string | null } | null
+  stock: { table: string; item_field: string; amount_field: string | null; stock_item_field?: string; stock_quantity_field?: string } | null
+}
+
 export interface SiteTable {
   name: string
   title: string
   fields: TableField[]
+  rules: TableRules
   records: number
 }
 

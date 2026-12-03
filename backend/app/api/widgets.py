@@ -27,7 +27,11 @@ LOADER = """<!doctype html><meta charset="utf-8"><script>
     'input,button,select{font:inherit}</style></head><body>' + widget.code + '</body></html>');
   document.close();
   document.addEventListener('submit', function (event) {
-    if (event.target.hasAttribute('data-order')) {
+    var table = event.target.getAttribute('data-table');
+    if (table && /^[a-z][a-z0-9_]{0,39}$/.test(table)) {
+      event.target.method = 'post';
+      event.target.action = orderUrl.replace('/api/public/orders/', '/api/public/records/').replace('?', '/' + table + '?');
+    } else if (event.target.hasAttribute('data-order')) {
       event.target.method = 'post';
       event.target.action = orderUrl;
     }

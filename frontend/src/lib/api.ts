@@ -1,4 +1,4 @@
-import type { OrderStatus, ProjectSummary, PublishedSite, SiteOrder, ThemeOption, VersionInfo } from '../types'
+import type { CellValue, OrderStatus, ProjectSummary, PublishedSite, SiteOrder, SiteRecord, SiteTable, ThemeOption, VersionInfo } from '../types'
 
 export class ApiError extends Error {
   constructor(
@@ -149,6 +149,22 @@ export const api = {
   orderSummary: (id: string) => owned<Record<OrderStatus, number>>(id, '/orders/summary'),
   setOrderStatus: (id: string, orderId: number, status: OrderStatus) =>
     owned<SiteOrder>(id, `/orders/${orderId}`, 'PATCH', { status }),
+  tables: (id: string) => owned<SiteTable[]>(id, '/tables'),
+  addTable: (id: string, template: string) => owned<SiteTable>(id, '/tables', 'POST', { template }),
+  deleteTable: (id: string, name: string) => owned<{ ok: boolean }>(id, `/tables/${name}`, 'DELETE'),
+  records: (id: string, table: string, before?: number) =>
+    owned<SiteRecord[]>(id, `/tables/${table}/records${before ? `?before=${before}` : ''}`),
+  addRecord: (id: string, table: string, data: Record<string, CellValue>) =>
+    owned<SiteRecord>(id, `/tables/${table}/records`, 'POST', { data }),
+  changeRecord: (id: string, table: string, recordId: number, change: { data?: Record<string, CellValue>; status?: OrderStatus }) =>
+    owned<SiteRecord>(id, `/tables/${table}/records/${recordId}`, 'PATCH', change),
+  deleteRecord: (id: string, table: string, recordId: number) =>
+    owned<{ ok: boolean }>(id, `/tables/${table}/records/${recordId}`, 'DELETE'),
+  exportTable: async (id: string, table: string) => {
+    const res = await fetch(`/api/projects/${id}/tables/${table}/export.csv`, { headers: { 'X-Owner-Token': ownerToken(id) } })
+    if (!res.ok) throw new ApiError(`${res.status} ${res.statusText}`, res.status)
+    return res.blob()
+  },
   selectTheme: (id: string, themeId: string) => owned<VersionInfo>(id, '/theme', 'POST', { theme_id: themeId }),
   approve: (id: string) => owned<VersionInfo>(id, '/approve', 'POST'),
   publish: (id: string, siteName: string) => owned<PublishedSite>(id, '/publish', 'POST', { site_name: siteName }),

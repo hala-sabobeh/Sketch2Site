@@ -8,13 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.api import images, orders, projects, versions, widgets
+from app.api import images, orders, projects, tables, versions, widgets
 from app.config import settings
-from app.db.database import init_db
+from app.db.database import db_session, init_db
 from app.llm.client import llm
 from app.publish.local import read_site, read_site_file
 from app.realtime import ws
 from app.realtime.session import manager
+from app.site_data import purge_expired
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -36,6 +37,8 @@ NOT_FOUND_PAGE = ("<!doctype html><meta charset=utf-8><title>Not found</title>"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    with db_session() as db:
+        purge_expired(db)
     settings.sites_dir.mkdir(parents=True, exist_ok=True)
     yield
     await manager.shutdown()
@@ -98,6 +101,7 @@ def site_by_path(name: str, page: str = "") -> HTMLResponse:
 app.include_router(projects.router)
 app.include_router(versions.router)
 app.include_router(orders.router)
+app.include_router(tables.router)
 app.include_router(images.router)
 app.include_router(widgets.router)
 app.include_router(ws.router)

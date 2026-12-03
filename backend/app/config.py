@@ -56,6 +56,9 @@ class Settings(BaseSettings):
 
     orders_per_minute: int = 10
     orders_per_day: int = 2000
+    visitor_data_days: int = 90
+    max_tables_per_site: int = 20
+    max_records_per_table: int = 5000
     projects_per_hour: int = 30
     chats_per_minute: int = 20
     llm_calls_per_day: int = 2000

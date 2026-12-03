@@ -34,6 +34,7 @@ export interface ProjectSocket {
   siteSuffix: string
   versionsTick: number
   ordersTick: number
+  tablesTick: number
   newOrdersTick: number
   freeLimitNotice: { until: string; id: number } | null
   pages: SitePage[]
@@ -73,6 +74,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
   const [siteSuffix, setSiteSuffix] = useState('')
   const [versionsTick, setVersionsTick] = useState(0)
   const [ordersTick, setOrdersTick] = useState(0)
+  const [tablesTick, setTablesTick] = useState(0)
   const [newOrdersTick, setNewOrdersTick] = useState(0)
   const [freeLimitNotice, setFreeLimitNotice] = useState<{ until: string; id: number } | null>(null)
 
@@ -145,6 +147,9 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
         case 'orders.changed':
           setOrdersTick((tick) => tick + 1)
           if (msg.reason !== 'status') setNewOrdersTick((tick) => tick + 1)
+          break
+        case 'tables.changed':
+          setTablesTick((tick) => tick + 1)
           break
         case 'brand.logo.saved':
           setVersionsTick((tick) => tick + 1)
@@ -263,6 +268,7 @@ export function useProjectSocket(projectId: string | null): ProjectSocket {
     siteSuffix,
     versionsTick,
     ordersTick,
+    tablesTick,
     newOrdersTick,
     freeLimitNotice,
     pages,

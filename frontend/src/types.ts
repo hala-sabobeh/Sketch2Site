@@ -30,6 +30,33 @@ export interface SiteOrder {
   created_at: string
 }
 
+export type FieldType = 'text' | 'long_text' | 'number' | 'date' | 'time' | 'email' | 'phone' | 'choice' | 'yes_no'
+
+export interface TableField {
+  name: string
+  label: string
+  type: FieldType
+  required: boolean
+  options: string[]
+}
+
+export type CellValue = string | number | boolean
+
+export interface SiteTable {
+  name: string
+  title: string
+  fields: TableField[]
+  records: number
+}
+
+export interface SiteRecord {
+  id: number
+  data: Record<string, CellValue>
+  status: OrderStatus
+  source: 'owner' | 'public'
+  created_at: string
+}
+
 export interface VersionInfo {
   id: number
   number: number

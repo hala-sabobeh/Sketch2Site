@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Canvas } from './components/Canvas'
 import { Chat } from './components/Chat'
+import { DataDialog } from './components/DataDialog'
 import { OrdersDialog } from './components/OrdersDialog'
 import { Preview } from './components/Preview'
 import { ProjectsDialog } from './components/ProjectsDialog'
@@ -13,7 +14,7 @@ import { useI18n } from './lib/i18n'
 import { shrinkImage } from './lib/images'
 import { ApiError, api, claimPrivateLink, forgetProject, rememberedProject, rememberProject, storedProjects } from './lib/api'
 
-type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders' | 'projects'
+type Panel = 'none' | 'themes' | 'history' | 'publish' | 'orders' | 'data' | 'projects'
 
 async function logoDataUrl(file: File): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
@@ -273,6 +274,7 @@ export default function App() {
               <span className="ms-1.5 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{unreadOrders}</span>
             )}
           </button>
+          <button className="btn" onClick={() => setPanel(panel === 'data' ? 'none' : 'data')} disabled={!projectId}>{t('Data')}</button>
           <button className="btn" onClick={() => setPanel(panel === 'themes' ? 'none' : 'themes')}>{t('Styles')}</button>
           <button className="btn" onClick={approve} disabled={!projectId}>{t('Approve')}</button>
           <button className="btn btn-primary" onClick={() => setPanel('publish')} disabled={!projectId}>
@@ -377,6 +379,9 @@ export default function App() {
           onNotify={notify}
           onClose={() => setPanel('none')}
         />
+      )}
+      {panel === 'data' && projectId && (
+        <DataDialog projectId={projectId} tick={socket.tablesTick} onClose={() => setPanel('none')} />
       )}
       {panel === 'orders' && projectId && (
         <OrdersDialog projectId={projectId} tick={socket.ordersTick} onClose={() => setPanel('none')} />

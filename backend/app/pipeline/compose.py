@@ -76,6 +76,41 @@ def _insert_after(root: LayoutNode, target_id: str, node: LayoutNode) -> bool:
     return False
 
 
+def _apply_moves(root: LayoutNode, layers: list[Overlay]) -> None:
+    for layer in layers:
+        for move in layer.moves:
+            parent = next((p for p in root.walk() if any(c.id == move.target for c in p.children)), None)
+            if parent is None:
+                continue
+            index = next(i for i, c in enumerate(parent.children) if c.id == move.target)
+            node = parent.children[index]
+            if {move.after, move.inside} & {n.id for n in node.walk()}:
+                continue
+            parent.children.pop(index)
+            if not _place(root, node, move.position, move.after, move.inside):
+                parent.children.insert(index, node)
+
+
+def _place(root: LayoutNode, node: LayoutNode, position: str, after: str | None, inside: str | None) -> bool:
+    if inside and inside != root.id:
+        target = root.find(inside)
+        if target is None or target.type not in CONTAINER_TYPES:
+            return False
+        if position == "top":
+            target.children.insert(0, node)
+        else:
+            target.children.append(node)
+        return True
+    if after:
+        return _insert_after(root, after, node)
+    if position == "top":
+        below_navbar = root.children and root.children[0].type == "navbar" and node.type != "navbar"
+        root.children.insert(1 if below_navbar else 0, node)
+    else:
+        root.children.append(node)
+    return True
+
+
 def _apply_patches(node: LayoutNode, layers: list[Overlay]) -> LayoutNode | None:
     patch = _merged_patch(node.id, layers)
     if patch is not None:
@@ -103,6 +138,7 @@ def compose(instant: LayoutNode, ai: Overlay, user: Overlay) -> tuple[LayoutNode
     layers = [ai, user]
     root = instant.model_copy(deep=True)
     _insert_additions(root, layers)
+    _apply_moves(root, layers)
     root = _apply_patches(root, layers) or LayoutNode(id="page", type="page")
 
     page = PageStyle()
@@ -120,4 +156,5 @@ def prune_overlay(overlay: Overlay, valid_ids: set[str]) -> Overlay:
     addition_ids = {n.id for a in overlay.additions for n in a.node.walk()}
     keep = valid_ids | addition_ids
     overlay.nodes = {k: v for k, v in overlay.nodes.items() if k in keep}
+    overlay.moves = [m for m in overlay.moves if m.target in keep]
     return overlay

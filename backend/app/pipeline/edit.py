@@ -18,7 +18,7 @@ from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML, safe_image_src
 from app.pipeline.safe_css import clean_declarations
 from app.pipeline.widget_policy import widget_code_allowed, widget_refusal
-from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, NodePatch, Overlay,
+from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, Move, NodePatch, Overlay,
                          PageStyle, clean_style, is_sensitive_field)
 
 log = logging.getLogger("sketch2site.chat")
@@ -806,7 +806,7 @@ def _only_outer_box(op: dict) -> bool:
         key in WIDGET_BOX_PROPERTIES or key.startswith("margin") for key in css)
 
 
-def _move(user: Overlay, target: str, op: dict, ids: set[str]) -> bool:
+def _move(user: Overlay, tree: LayoutNode, target: str, op: dict, ids: set[str]) -> bool:
     after = op.get("after") if op.get("after") in ids else None
     inside = op.get("inside") if op.get("inside") in ids else None
     position = op.get("position")
@@ -829,9 +829,16 @@ def _move(user: Overlay, target: str, op: dict, ids: set[str]) -> bool:
         user.additions.append(Addition(node=node, position="top" if position == "top" else "bottom",
                                        after=after, inside=inside))
         return True
-    return False
+    drawn = tree.find(target)
+    if drawn is None or {after, inside} & {n.id for n in drawn.walk()}:
+        return False
+    user.moves = [m for m in user.moves if m.target != target][-(MAX_MOVES - 1):]
+    user.moves.append(Move(target=target, position="top" if position == "top" else "bottom",
+                           after=after, inside=inside))
+    return True
 
 
+MAX_MOVES = 100
 ID_PREFIXES = ("u:", "shape:", "grp:")
 PHOTO_WORDS = {"img", "image", "photo", "picture", "pic"}
 
@@ -889,6 +896,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
             elif kind == "reset":
                 user.nodes.clear()
                 user.additions.clear()
+                user.moves.clear()
                 user.page = PageStyle(logo_image=user.page.logo_image)
                 ids = {n.id for n in tree.walk() if not n.id.startswith("u:")}
                 ok = True
@@ -961,7 +969,7 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                     ids.update(n.id for n in node.walk())
                     ok = True
             elif kind == "move" and target in ids and target != "page":
-                ok = _move(user, target, op, ids)
+                ok = _move(user, tree, target, op, ids)
             elif kind == "facts":
                 ok = True
             elif kind == "pages" and isinstance(op.get("pages"), list):

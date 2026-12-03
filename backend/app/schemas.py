@@ -159,6 +159,13 @@ class Addition(BaseModel):
     inside: str | None = None
 
 
+class Move(BaseModel):
+    target: str
+    position: Literal["top", "bottom"] = "bottom"
+    after: str | None = None
+    inside: str | None = None
+
+
 class SitePage(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     slug: str = Field(default="", max_length=40, pattern=r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)?$")
@@ -220,6 +227,7 @@ class PageStyle(BaseModel):
 class Overlay(BaseModel):
     nodes: dict[str, NodePatch] = Field(default_factory=dict)
     additions: list[Addition] = Field(default_factory=list)
+    moves: list[Move] = Field(default_factory=list)
     page: PageStyle = Field(default_factory=PageStyle)
 
 

@@ -140,7 +140,8 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     photos_removed = 0
     problems: list[str] = []
     learned: dict[str, str] = {}
-    known_text = " ".join([stored, *(m["text"] for m in history), *(src for r in readings for src in r.images)])
+    known_text = " ".join([stored, edit.page_media(tree, page), *(m["text"] for m in history),
+                           *(src for r in readings for src in r.images)])
 
     last_shown = 0.0
 

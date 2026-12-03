@@ -150,6 +150,14 @@ def partial_reply(text: str) -> str | None:
     return "".join(out)
 
 
+def page_media(tree: LayoutNode, page: PageStyle) -> str:
+    """The html and css of the current page, so photos already on it count as known."""
+    parts = [page.css or ""]
+    for node in tree.walk():
+        parts.extend([node.html or "", *node.css.values(), *node.style.values()])
+    return " ".join(parts)
+
+
 def strip_invented_images(op: dict, known_text: str) -> tuple[dict, int]:
     removed = 0
 

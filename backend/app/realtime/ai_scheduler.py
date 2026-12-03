@@ -138,6 +138,7 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     widget_style_refused = 0
     undone = False
     photos_removed = 0
+    lost_photos: dict[str, int] = {}
     problems: list[str] = []
     learned: dict[str, str] = {}
     known_text = " ".join([stored, edit.page_media(tree, page), *(m["text"] for m in history),
@@ -180,6 +181,9 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                     session.apply_theme(outcome.theme_id)
                 skipped += outcome.skipped
                 problems.extend(outcome.problems)
+                if outcome.skipped:
+                    for address in (a for a in attached if a in json.dumps(op)):
+                        lost_photos[address] = lost_photos.get(address, 0) + 1
                 widget_style_refused += outcome.widget_style_refused
                 if outcome.applied:
                     applied += outcome.applied
@@ -331,6 +335,20 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             if finish is not None and finish.edits:
                 received += len(finish.edits)
                 await apply(finish.edits)
+    if lost_photos and not undone and not is_question:
+        async with session.lock:
+            current, _ = session.composed()
+        missing = [a for a in lost_photos if a not in current.model_dump_json()]
+        if missing and (placed := await _place_lost_photos(session, missing)):
+            applied += placed
+            skipped = max(0, skipped - sum(lost_photos[a] for a in missing))
+    if attached and applied and not undone:
+        async with session.lock:
+            current, _ = session.composed()
+            dropped = edit.drop_repeated_photos(session.user_overlay, current, {n.id for n in tree.walk()}, attached, text)
+        if dropped:
+            log.info("took one attached photo off %s new parts it was copied onto", dropped)
+            await session.broadcast(session.preview_payload("preview.ai"))
     known_facts = edit.remember_facts(session.facts, text, learned)
     if known_facts != session.facts:
         session.facts = known_facts
@@ -373,6 +391,34 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
                              "suggestions": suggestions, "applied": applied})
     await session.broadcast({"type": "ai.status", "state": "done", "seq": session.seq, "model": model})
     await _tell_about_free_limit(session, model)
+
+
+async def _place_lost_photos(session: ProjectSession, photos: list[str]) -> int:
+    """Photos the model tried to place on parts that do not exist go on the cards they show."""
+    if not settings.photo_matching:
+        return 0
+    async with session.lock:
+        current, _ = session.composed()
+    cards = edit.cards_without_photos(current)
+    files = [image_file(address) for address in photos]
+    if not cards or not all(files):
+        return 0
+    try:
+        pairs = await asyncio.to_thread(photo_match.assign, files, [name for _, name in cards])
+    except Exception:  # noqa: BLE001
+        log.exception("photo matching failed, leaving the photos out")
+        return 0
+    if not pairs:
+        return 0
+    placed = 0
+    async with session.lock:
+        current, _ = session.composed()
+        for photo, card in pairs:
+            placed += edit.put_photo_on_cards(photos[photo], cards[card][0], session.user_overlay, current)
+    if placed:
+        log.info("placed %s photos the model could not, on the cards they show", len(pairs))
+        await session.broadcast(session.preview_payload("preview.ai"))
+    return placed
 
 
 async def _match_photos(session: ProjectSession, attached: tuple[str, ...]) -> None:

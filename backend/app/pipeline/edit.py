@@ -653,6 +653,77 @@ def photo_slots(tree: LayoutNode, addresses: list[str] | tuple[str, ...]) -> lis
     return slots
 
 
+CARD_NAME_RE = re.compile(r"<h[1-6][^>]*>(.*?)</h[1-6]>", re.IGNORECASE | re.DOTALL)
+
+
+def _card_name(card: LayoutNode) -> str:
+    if card.html:
+        match = CARD_NAME_RE.search(card.html)
+        words = HTML_TAG_RE.sub(" ", match.group(1)) if match else ""
+    else:
+        words = next((n.text for n in card.walk() if n.type == "heading" and n.text), "")
+    return " ".join(words.split())[:80]
+
+
+def cards_without_photos(tree: LayoutNode) -> list[tuple[list[str], str]]:
+    """Named cards that show no photo yet, with cards of the same name on other pages grouped together."""
+    groups: dict[str, tuple[list[str], str]] = {}
+    for card in tree.walk():
+        if card.type != "card":
+            continue
+        if card.html and "<img" in card.html.lower():
+            continue
+        if not card.html and any(n.type == "image" and n.html for n in card.walk()):
+            continue
+        name = _card_name(card)
+        if name:
+            groups.setdefault(name.casefold(), ([], name))[0].append(card.id)
+    return list(groups.values())
+
+
+def put_photo_on_cards(address: str, card_ids: list[str], user: Overlay, tree: LayoutNode) -> int:
+    ids = {n.id for n in tree.walk()}
+    images = {n.id for n in tree.walk() if n.type == "image"}
+    placed = 0
+    for card_id in card_ids:
+        card = tree.find(card_id)
+        if card is None:
+            continue
+        if card.html:
+            patch = user.nodes.setdefault(card_id, NodePatch())
+            patch.html = _image_html(address, _card_name(card)) + card.html
+        else:
+            _photo_into(card_id, address, user, tree, lambda node_id: user.nodes.setdefault(node_id, NodePatch()),
+                        ids, images)
+        placed += 1
+    return placed
+
+
+SAME_PHOTO_EVERYWHERE_RE = re.compile(r"\b(all|every|everywhere)\b|كل", re.IGNORECASE)
+REPEATED_PHOTO_LIMIT = 3
+
+
+def drop_repeated_photos(user: Overlay, tree: LayoutNode, old_ids: set[str], attached: list[str] | tuple[str, ...],
+                         message: str) -> int:
+    """One attached photo copied onto many new parts was a source to read, such as a printed menu, so take it off."""
+    if SAME_PHOTO_EVERYWHERE_RE.search(message):
+        return 0
+    dropped = 0
+    for address in attached:
+        tag = re.compile(r"<img\b[^>]*" + re.escape(address) + r"[^>]*>", re.IGNORECASE)
+        new = [n for n in tree.walk() if n.id not in old_ids and n.html and address in n.html]
+        if len(new) < REPEATED_PHOTO_LIMIT:
+            continue
+        for node in new:
+            patch = user.nodes.setdefault(node.id, NodePatch())
+            if node.type == "image":
+                patch.hidden = True
+            else:
+                patch.html = tag.sub("", node.html)
+            dropped += 1
+    return dropped
+
+
 def swap_photos(user: Overlay, tree: LayoutNode, moves: dict[str, str]) -> int:
     """Point every image showing an old address at its new address."""
     ops = []

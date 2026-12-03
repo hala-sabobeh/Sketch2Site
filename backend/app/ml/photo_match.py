@@ -12,6 +12,7 @@ IMAGE_MODEL = "Qdrant/clip-ViT-B-32-vision"
 TEXT_MODEL = "Qdrant/clip-ViT-B-32-text"
 MIN_GAIN = 0.03
 MAX_PHOTOS = 8
+MAX_CARDS = 40
 
 Scorer = Callable[[list[Path], list[str]], list[list[float]]]
 
@@ -68,3 +69,25 @@ def rematch(photos: list[Path], texts: list[str], scorer: Scorer | None = None) 
             return None
         scorer = clip_scores
     return better_order(scorer(photos, texts))
+
+
+def assign(photos: list[Path], texts: list[str], scorer: Scorer | None = None) -> list[tuple[int, int]] | None:
+    """Give each photo its own text, best fits first. Returns (photo, text) pairs."""
+    if not photos or not texts or len(photos) > MAX_PHOTOS or len(texts) > MAX_CARDS:
+        return None
+    if scorer is None:
+        if not available():
+            return None
+        scorer = clip_scores
+    scores = scorer(photos, texts)
+    pairs = sorted(((scores[p][t], p, t) for p in range(len(photos)) for t in range(len(texts))), reverse=True)
+    used_photos: set[int] = set()
+    used_texts: set[int] = set()
+    chosen: list[tuple[int, int]] = []
+    for _, photo, text in pairs:
+        if photo in used_photos or text in used_texts:
+            continue
+        chosen.append((photo, text))
+        used_photos.add(photo)
+        used_texts.add(text)
+    return sorted(chosen)

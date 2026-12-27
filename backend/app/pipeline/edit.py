@@ -358,7 +358,7 @@ MAX_LEFTOVERS = 30
 TRANSLATE_NOTE = ("These parts of the site are NOT translated yet; they are still in {source}. Send one edit for "
                   "each of them that translates it to {target}: a text edit for plain parts, and an html edit "
                   "with the full translated html for parts marked html. Keep names, prices, phone numbers, tags, "
-                  "classes and styles exactly as they are. Send only these edits and keep \"reply\" to one short "
+                  "classes, styles and {{left}} exactly as they are. Send only these edits and keep \"reply\" to one short "
                   "sentence.\n{items}")
 NOTE_HTML_CHARS = 700
 
@@ -898,6 +898,11 @@ def _live(value: object) -> dict | None:
     return spec.model_dump(exclude_none=True) if spec is not None else None
 
 
+def _live_key(live: dict) -> str:
+    return json.dumps({k: str(v).casefold() if k == "item" else v for k, v in live.items() if k != "none"},
+                      sort_keys=True, ensure_ascii=False)
+
+
 def _only_outer_box(op: dict) -> bool:
     css = op.get("css")
     return op.get("op") == "css" and isinstance(css, dict) and bool(css) and all(
@@ -970,6 +975,10 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
     holders = {n.id for n in tree.walk() if n.type in PHOTO_HOLDERS}
     forms = {n.id for n in tree.walk() if n.type == "form" and not n.html}
     texts = {n.id for n in tree.walk() if n.type in LIVE_TYPES and not n.html}
+    custom_parts = {n.id for n in tree.walk() if n.html and n.type != "page"}
+    in_custom = {inner.id: n.id for n in tree.walk() if n.html and n.type != "page"
+                 for inner in n.walk() if inner is not n}
+    shown_live = {_live_key(n.props["live"]): n.id for n in tree.walk() if isinstance(n.props.get("live"), dict)}
     shared ={n.type for n in tree.children if n.type in site_pages.SHARED_TYPES}
     budget = [MAX_ADDED_NODES]
 
@@ -1052,6 +1061,16 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                 ok = True
             elif kind == "add":
                 node = _build_node(op.get("node"), 1, budget)
+                holder = op.get("inside")
+                live_parts = [part for part in (node.walk() if node is not None else [])
+                              if isinstance(part.props.get("live"), dict)]
+                if live_parts and isinstance(holder, str) and (holder in in_custom or holder in custom_parts):
+                    outer = in_custom.get(holder, holder)
+                    raise ValueError(f"{holder} is custom html, which does not show parts put inside it; "
+                                     f"add the live text after {outer} instead")
+                for part in live_parts:
+                    if _live_key(part.props["live"]) in shown_live:
+                        raise ValueError(f"{shown_live[_live_key(part.props['live'])]} already shows this live number")
                 inside = op.get("inside") if op.get("inside") in ids else None
                 split = bool(site_pages.active(user.page)) or "page" in op
                 if node is not None and inside is None and split and node.type in shared:
@@ -1071,7 +1090,13 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
             elif kind == "connect" and target in forms and (table := _table_name(op.get("table"))):
                 patch_for(target).props["table"] = table
                 ok = True
+            elif kind in {"live", "connect"} and target in in_custom:
+                raise ValueError(f"it is inside the custom html of {in_custom[target]}, which does not show it; "
+                                 f"add a new part after {in_custom[target]} instead")
             elif kind == "live" and target in texts and (live := _live(op.get("live"))):
+                if shown_live.get(_live_key(live), target) != target:
+                    raise ValueError(f"{shown_live[_live_key(live)]} already shows this live number")
+                shown_live[_live_key(live)] = target
                 patch = patch_for(target)
                 patch.props["live"] = live
                 if isinstance(op.get("text"), str) and op["text"].strip():

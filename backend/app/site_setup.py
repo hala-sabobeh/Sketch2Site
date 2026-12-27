@@ -32,8 +32,24 @@ def template_spec(name: str, arabic: bool = False) -> TableSpec:
         field.model_copy(update={"label": labels.get(field.name, field.label)}) for field in spec.fields]})
 
 
+def shown_labels(table_name: str, fields: list[TableField], arabic: bool) -> dict[str, str]:
+    """Field labels for a visitor; a ready-made table keeps its English labels only for English visitors."""
+    labels = {field.name: field.label for field in fields}
+    if arabic and table_name in ARABIC_TEMPLATES:
+        english = {field.name: field.label for field in TEMPLATES[table_name].fields}
+        translated = ARABIC_TEMPLATES[table_name][1]
+        labels = {name: translated.get(name, label) if label == english.get(name) else label
+                  for name, label in labels.items()}
+    return labels
+
+
 def _fields(table: SiteTable) -> list[TableField]:
     return [TableField.model_validate(field) for field in table.fields]
+
+
+def _stock_source(table: SiteTable) -> str | None:
+    stock = TableRules.model_validate(table.rules or {}).stock
+    return stock.table if stock else None
 
 
 def check_table_rules(db, project_id: str, name: str, fields: list[TableField], rules: TableRules) -> None:
@@ -42,6 +58,20 @@ def check_table_rules(db, project_id: str, name: str, fields: list[TableField], 
         check_rules(rules, name, fields, {other.name: _fields(other) for other in others})
     except ValueError as exc:
         raise TableError(422, str(exc)) from exc
+    if rules.visitors:
+        takers = [other.title for other in others if _stock_source(other) == name]
+        if takers:
+            raise TableError(422, f'"{name}" holds the stock for {takers[0]}, so visitors cannot add rows to it.')
+
+
+def close_stock_table(db, project_id: str, rules: TableRules) -> None:
+    """Visitors may take from stock through orders, but never add rows to the stock table itself."""
+    if rules.stock is None:
+        return
+    source = db.scalar(select(SiteTable).where(SiteTable.project_id == project_id,
+                                               SiteTable.name == rules.stock.table))
+    if source is not None and (source.rules or {}).get("visitors"):
+        source.rules = {**source.rules, "visitors": False}
 
 
 def add_table(db, project_id: str, spec: TableSpec, rules: TableRules) -> SiteTable:
@@ -53,6 +83,7 @@ def add_table(db, project_id: str, spec: TableSpec, rules: TableRules) -> SiteTa
     check_table_rules(db, project_id, spec.name, spec.fields, rules)
     table = SiteTable(project_id=project_id, name=spec.name, title=spec.title,
                       fields=[field.model_dump() for field in spec.fields], rules=rules.model_dump())
+    close_stock_table(db, project_id, rules)
     db.add(table)
     db.flush()
     return table
@@ -73,7 +104,7 @@ def table_from_chat(project_id: str, op: dict, arabic: bool) -> str | None:
         else:
             spec = TableSpec.model_validate({"name": op.get("name"), "title": op.get("title") or op.get("name"),
                                              "fields": op.get("fields")})
-            base = TableRules(visitors=True)
+            base = TEMPLATE_RULES.get(spec.name, TableRules(visitors=True))
         with db_session() as db:
             table = db.scalar(select(SiteTable).where(SiteTable.project_id == project_id,
                                                       SiteTable.name == spec.name))
@@ -83,6 +114,7 @@ def table_from_chat(project_id: str, op: dict, arabic: bool) -> str | None:
             elif given:
                 rules = TableRules.model_validate({**(table.rules or {}), **given})
                 check_table_rules(db, project_id, table.name, _fields(table), rules)
+                close_stock_table(db, project_id, rules)
                 table.rules = rules.model_dump()
     except ValidationError as exc:
         first = exc.errors()[0]

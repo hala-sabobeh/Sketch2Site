@@ -218,7 +218,7 @@ For anything else: {{"op": "table", "name": "preorders", "title": "Pre-orders", 
 "label": "Name", "required": true}}, {{"name": "item", "label": "Item", "type": "choice", "options": ["Knafeh", \
 "Maamoul"]}}, {{"name": "quantity", "label": "Quantity", "type": "number"}}]}}. Field types: text, long_text, \
 number, date, time, email, phone, yes_no, choice. Names are lowercase English letters, digits and _; titles and \
-labels are in the site's language. Never add card numbers, passwords or ID numbers.
+labels are in the site's language. Never add card numbers, security codes or passwords.
 - "rules" on a table op: "capacity": {{"per": ["date", "time"], "limit": 6, "sum_field": "guests"}} allows at \
 most 6 guests in each date and time (leave out sum_field to count bookings); "stock": {{"table": "stock", \
 "item_field": "item", "amount_field": "quantity"}} makes each row take its quantity from the stock table and \
@@ -232,7 +232,7 @@ text becomes the number each time the page opens. {{"type": "paragraph", "text":
 "live": {{"table": "stock", "item": "Knafeh"}}}} counts the stock row whose item is Knafeh; "live": \
 {{"table": "bookings", "slot": {{"date": "2026-12-31", "time": "20:00"}}}} counts the places left in that slot \
 of a table with a capacity rule (time as HH:MM). When nothing is left it shows "Sold out" or "Fully booked", or \
-the live "none" text. For existing text: {{"op": "live", "target": "<id>", "text": "...{{left}}...", \
+the live "none" text. Keep {{left}} when you translate or rewrite live text. For existing text: {{"op": "live", "target": "<id>", "text": "...{{left}}...", \
 "live": {{...}}}}.
 - Send table ops before the forms and live text that use them. Rows sent to a table appear in the Data panel, \
 not in Orders. Tables start empty, so tell the owner in "reply" to add stock items or check bookings in the \

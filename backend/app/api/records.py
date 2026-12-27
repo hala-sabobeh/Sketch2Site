@@ -21,6 +21,7 @@ from app.limits import client_ip, enforce
 from app.schemas import is_sensitive_field
 from app.site_data import RecordError, TableField, clean_record
 from app.site_rules import Refused, message, take
+from app.site_setup import shown_labels
 
 router = APIRouter(tags=["records"])
 
@@ -90,7 +91,7 @@ def _save(project_id: str, table_name: str, form: dict[str, str], arabic: bool) 
         record = SiteRecord(project_id=project_id, table_id=table.id, data=data, source="public")
         db.add(record)
         db.flush()
-        labels = {field.name: field.label for field in fields}
+        labels = shown_labels(table.name, fields, arabic)
         shown = [(labels[k], "✓" if v is True else "✗" if v is False else str(v)) for k, v in data.items()]
         return 201, f"#{record.id}", shown, None
 

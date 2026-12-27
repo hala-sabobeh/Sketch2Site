@@ -16,7 +16,7 @@ from app.realtime.session import manager
 from app.schemas import OrderStatusName
 from app.site_data import TEMPLATES, RecordError, TableField, TableSpec, Value, clean_record, purge_expired
 from app.site_rules import TEMPLATE_RULES, Refused, TableRules, give_back, message, take
-from app.site_setup import TableError, add_table, check_table_rules
+from app.site_setup import TableError, add_table, check_table_rules, close_stock_table
 
 router = APIRouter(prefix="/api/projects/{project_id}/tables", tags=["tables"],
                    dependencies=[Depends(require_owner)])
@@ -125,6 +125,7 @@ async def set_rules(project_id: str, name: str, rules: TableRules) -> dict:
     with db_session() as db:
         table = _table(db, project_id, name)
         _check(db, project_id, name, _fields(table), rules)
+        close_stock_table(db, project_id, rules)
         table.rules = rules.model_dump()
         count = db.scalar(select(func.count()).where(SiteRecord.table_id == table.id)) or 0
         result = _table_dict(table, count)

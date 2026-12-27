@@ -168,3 +168,69 @@ def test_the_chat_is_told_about_the_site_tables(monkeypatch):
         table_from_chat(pid, {"op": "table", "template": "bookings", "rules": CAPACITY}, arabic=False)
         chat(monkeypatch, client, pid, Recorder([], reply="Sure."), "Add a booking form to the page")
     assert seen and "Tables this site already has:" in seen[0] and "bookings" in seen[0]
+
+
+def test_translating_keeps_the_place_for_the_live_number():
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(
+        id="shape:p", type="paragraph", text="Knafeh trays left today: {left}",
+        props={"live": {"table": "stock", "item": "Knafeh"}})])
+    note = edit.translate_note(tree, edit.untranslated(tree, "Arabic"), "Arabic")
+    assert "styles and {left} exactly as they are" in note and "[shape:p] text: Knafeh trays left today: {left}" in note
+
+
+def test_a_stock_table_stays_closed_to_visitors_however_it_is_made():
+    with TestClient(app) as client:
+        pid = client.post("/api/projects", json={}).json()["id"]
+        custom_stock = {"op": "table", "name": "stock", "title": "Stock", "fields": [
+            {"name": "item", "label": "Item"}, {"name": "quantity", "label": "Quantity", "type": "number"}]}
+        assert table_from_chat(pid, custom_stock, arabic=False) is None
+        menu = {"op": "table", "name": "menu_items", "fields": [
+            {"name": "item", "label": "Item"}, {"name": "quantity", "label": "Quantity", "type": "number"}]}
+        assert table_from_chat(pid, menu, arabic=False) is None
+        orders = {"op": "table", "name": "preorders", "fields": [
+            {"name": "item", "label": "Item"}, {"name": "quantity", "label": "Quantity", "type": "number"}],
+            "rules": {"stock": {"table": "menu_items", "item_field": "item", "amount_field": "quantity"}}}
+        assert table_from_chat(pid, orders, arabic=False) is None
+        tables = {t["name"]: t["rules"] for t in client.get(f"/api/projects/{pid}/tables").json()}
+        assert tables["stock"]["visitors"] is False and tables["menu_items"]["visitors"] is False
+        assert tables["preorders"]["visitors"] is True
+
+        reopened = client.put(f"/api/projects/{pid}/tables/menu_items/rules", json={"visitors": True})
+        assert reopened.status_code == 422 and "holds the stock" in reopened.text
+        assert "holds the stock" in table_from_chat(pid, {**menu, "rules": {"visitors": True}}, arabic=False)
+
+
+def test_one_live_number_is_shown_once_and_prices_are_not_replaced_by_it():
+    knafeh = {"table": "stock", "item": "Knafeh"}
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(id="shape:k", type="card", children=[
+        LayoutNode(id="shape:t", type="heading", text="Knafeh"), LayoutNode(id="shape:p", type="paragraph", text="18 ₪")])])
+    user = Overlay()
+    first = edit.apply_edits([{"op": "add", "after": "shape:p", "node": {
+        "type": "paragraph", "text": "Knafeh: {left} trays left today", "live": knafeh}}], user, tree)
+    assert first.applied == 1
+    from app.pipeline.compose import compose
+    composed, _ = compose(tree, Overlay(), user)
+    again = edit.apply_edits([
+        {"op": "live", "target": "shape:p", "text": "Knafeh: {left} left", "live": {"table": "stock", "item": "knafeh"}},
+        {"op": "add", "node": {"type": "paragraph", "text": "{left} left", "live": knafeh}}], user, composed)
+    assert again.applied == 0 and all("already shows this live number" in p for p in again.problems)
+    assert "shape:p" not in user.nodes
+
+
+def test_live_text_is_never_hidden_inside_custom_html():
+    tree = LayoutNode(id="page", type="page", children=[LayoutNode(
+        id="u:card", type="card", html="<style>.s{display:flex}</style><div class='s'><h3>Knafeh</h3></div>",
+        children=[LayoutNode(id="u:title", type="heading", text="Knafeh")])])
+    user = Overlay()
+    live = {"table": "stock", "item": "Knafeh"}
+    result = edit.apply_edits([
+        {"op": "live", "target": "u:title", "text": "Knafeh: {left} left", "live": live},
+        {"op": "add", "inside": "u:card", "node": {"type": "paragraph", "text": "{left} left", "live": live}},
+        {"op": "add", "after": "u:card", "node": {"type": "paragraph", "text": "Knafeh: {left} left", "live": live}}],
+        user, tree)
+    assert result.applied == 1 and result.skipped == 2
+    assert all("after u:card" in problem for problem in result.problems)
+    from app.pipeline.compose import compose
+    from app.pipeline.layout_to_html import render_html
+    composed, page = compose(tree, Overlay(), user)
+    assert 'data-live="' in render_html(composed, None, page, "p1")

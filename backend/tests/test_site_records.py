@@ -182,3 +182,11 @@ def test_visitors_booking_at_the_same_moment_never_go_over_the_limit():
                                                                               "guests": "1"}).status_code, range(10)))
         assert sorted(codes) == [201] * 6 + [409] * 4
         assert len(rows(client, pid, "bookings")) == 6
+
+
+def test_arabic_visitors_see_arabic_labels_on_a_ready_made_table():
+    with TestClient(app) as client:
+        pid = published_site(client, {"template": "bookings"})
+        page = send(client, pid, "bookings", **{**BOOKING, "name": "ريم خليل"}).text
+        assert "تم استلام طلبك" in page and "عدد الأشخاص" in page and "Guests" not in page
+        assert "Guests" in send(client, pid, "bookings", **BOOKING).text

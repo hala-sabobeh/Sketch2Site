@@ -83,41 +83,50 @@ def check_rules(rules: TableRules, table_name: str, fields: list[TableField],
         _field(tables[stock.table], stock.stock_quantity_field, "Stock quantity", number=True)
 
 
-def _number(value: object) -> float:
+def number(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
 
 
-def _whole(value: float) -> int | float:
+def whole(value: float) -> int | float:
     return int(value) if float(value).is_integer() else value
 
 
-def _stock_row(db, table: SiteTable, stock: StockRule, item: object) -> SiteRecord | None:
-    stock_table = db.scalar(select(SiteTable).where(SiteTable.project_id == table.project_id,
-                                                    SiteTable.name == stock.table))
-    if stock_table is None:
+def find_item(db, project_id: str, table_name: str, item_field: str, item: object) -> SiteRecord | None:
+    """The row of a site table whose item field matches, ignoring case and extra spaces."""
+    found = db.scalar(select(SiteTable).where(SiteTable.project_id == project_id, SiteTable.name == table_name))
+    if found is None:
         return None
     wanted = " ".join(str(item).split()).casefold()
-    rows = db.scalars(select(SiteRecord).where(SiteRecord.table_id == stock_table.id)).all()
-    return next((row for row in rows if " ".join(str(row.data.get(stock.stock_item_field, "")).split()).casefold()
-                 == wanted), None)
+    rows = db.scalars(select(SiteRecord).where(SiteRecord.table_id == found.id)).all()
+    return next((row for row in rows if " ".join(str(row.data.get(item_field, "")).split()).casefold() == wanted),
+                None)
+
+
+def _stock_row(db, table: SiteTable, stock: StockRule, item: object) -> SiteRecord | None:
+    return find_item(db, table.project_id, stock.table, stock.stock_item_field, item)
+
+
+def places_left(db, table: SiteTable, cap: CapacityRule, slot: dict[str, Value]) -> float:
+    """How much of a capacity slot is still free; cancelled rows do not count."""
+    rows = db.scalars(select(SiteRecord).where(SiteRecord.table_id == table.id,
+                                               SiteRecord.status != "cancelled")).all()
+    same = [row for row in rows if all(row.data.get(name) == slot.get(name) for name in cap.per)]
+    used = sum(number(row.data.get(cap.sum_field)) for row in same) if cap.sum_field else len(same)
+    return cap.limit - used
 
 
 def _amount(stock: StockRule, data: dict) -> float:
-    return _number(data.get(stock.amount_field)) if stock.amount_field else 1.0
+    return number(data.get(stock.amount_field)) if stock.amount_field else 1.0
 
 
 def take(db, table: SiteTable, rules: TableRules, data: dict[str, Value]) -> None:
     """Check capacity and stock for a new row, and take its items from stock."""
     if rules.capacity:
         cap = rules.capacity
-        rows = db.scalars(select(SiteRecord).where(SiteRecord.table_id == table.id,
-                                                   SiteRecord.status != "cancelled")).all()
-        same = [row for row in rows if all(row.data.get(name) == data.get(name) for name in cap.per)]
-        used = sum(_number(row.data.get(cap.sum_field)) for row in same) if cap.sum_field else len(same)
-        wanted = _number(data.get(cap.sum_field)) if cap.sum_field else 1
-        left = cap.limit - used
+        wanted = number(data.get(cap.sum_field)) if cap.sum_field else 1
+        left = places_left(db, table, cap, data)
         if wanted > left:
-            raise Refused("full") if left <= 0 else Refused("few", left=_whole(left))
+            raise Refused("full") if left <= 0 else Refused("few", left=whole(left))
     if rules.stock:
         stock = rules.stock
         item = data.get(stock.item_field)
@@ -127,11 +136,11 @@ def take(db, table: SiteTable, rules: TableRules, data: dict[str, Value]) -> Non
         row = _stock_row(db, table, stock, item)
         if row is None:
             raise Refused("unknown_item", item=str(item))
-        left = _number(row.data.get(stock.stock_quantity_field))
+        left = number(row.data.get(stock.stock_quantity_field))
         name = str(row.data.get(stock.stock_item_field) or item)
         if amount > left:
-            raise Refused("sold_out", item=name) if left <= 0 else Refused("short", item=name, left=_whole(left))
-        row.data = {**row.data, stock.stock_quantity_field: _whole(left - amount)}
+            raise Refused("sold_out", item=name) if left <= 0 else Refused("short", item=name, left=whole(left))
+        row.data = {**row.data, stock.stock_quantity_field: whole(left - amount)}
 
 
 def give_back(db, table: SiteTable, rules: TableRules, data: dict[str, Value]) -> None:
@@ -140,5 +149,5 @@ def give_back(db, table: SiteTable, rules: TableRules, data: dict[str, Value]) -
         return
     row = _stock_row(db, table, rules.stock, data.get(rules.stock.item_field))
     if row is not None:
-        left = _number(row.data.get(rules.stock.stock_quantity_field))
-        row.data = {**row.data, rules.stock.stock_quantity_field: _whole(left + _amount(rules.stock, data))}
+        left = number(row.data.get(rules.stock.stock_quantity_field))
+        row.data = {**row.data, rules.stock.stock_quantity_field: whole(left + _amount(rules.stock, data))}

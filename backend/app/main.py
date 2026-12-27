@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import images, orders, projects, records, tables, versions, widgets
 from app.config import settings
+from app.live_values import fill_site
 from app.db.database import db_session, init_db
 from app.llm.client import llm
 from app.publish.local import read_site, read_site_file
@@ -82,20 +84,23 @@ async def published_sites(request: Request, call_next):
         found = read_site_file(name, path)
         if found is not None:
             return Response(found[0], media_type=found[1])
-        html = read_site(name, path)
-        if html is None:
-            return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
-        return HTMLResponse(html, headers=PUBLISHED_HEADERS)
+        return await asyncio.to_thread(_site_page, name, path)
     return await call_next(request)
+
+
+def _site_page(name: str, page: str) -> HTMLResponse:
+    html = read_site(name, page)
+    if html is None:
+        return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
+    live = fill_site(name, html)
+    headers = PUBLISHED_HEADERS if live is html else {**PUBLISHED_HEADERS, "Cache-Control": "no-cache"}
+    return HTMLResponse(live, headers=headers)
 
 
 @app.get("/sites/{name}/", response_class=HTMLResponse)
 @app.get("/sites/{name}/{page}", response_class=HTMLResponse)
 def site_by_path(name: str, page: str = "") -> HTMLResponse:
-    html = read_site(name, page)
-    if html is None:
-        return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
-    return HTMLResponse(html, headers=PUBLISHED_HEADERS)
+    return _site_page(name, page)
 
 
 app.include_router(projects.router)

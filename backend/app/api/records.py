@@ -122,7 +122,7 @@ async def receive_record(project_id: str, table_name: str, request: Request) -> 
         title = "تعذّر إرسال الطلب" if arabic else "We could not take this request"
         note = refusal + (" استخدم زر الرجوع في المتصفح للتعديل." if arabic else " Use your browser's back button to change it.")
         return _page(title, note, [], request.query_params, status, arabic)
-    await session.broadcast({"type": "tables.changed", "reason": "new"})
+    await session.tables_changed(reason="new")
     title = f"تم استلام طلبك {number}" if arabic else f"Request {number} received"
     note = ("شكرًا لك! صاحب المحل سيتواصل معك للتأكيد." if arabic
             else "Thank you! The business will contact you to confirm it.")

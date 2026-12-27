@@ -80,7 +80,7 @@ def _record(db, project_id: str, table: SiteTable, record_id: int) -> SiteRecord
 async def _changed(project_id: str) -> None:
     session = manager.get(project_id)
     if session is not None:
-        await session.broadcast({"type": "tables.changed"})
+        await session.tables_changed()
 
 
 @router.get("")

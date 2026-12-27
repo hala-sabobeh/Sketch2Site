@@ -7,6 +7,7 @@ import json
 import re
 from urllib.parse import quote_plus
 
+from app.live_values import live_spec, marker
 from app.pipeline.contrast import adapt_palette, fixed_background_level, harmonize, palette_var, surface_var
 from app.pipeline import site_pages
 from app.pipeline.custom_html import render_custom
@@ -263,6 +264,13 @@ def _text(node: LayoutNode) -> str:
     return escape(node.text if node.text else DEFAULT_TEXT.get(node.type, ""))
 
 
+def _content(node: LayoutNode) -> str:
+    spec = live_spec(node.props)
+    if spec is None:
+        return _text(node)
+    return marker(spec, node.text or DEFAULT_TEXT.get(node.type, ""))
+
+
 VIDEO_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><path d="M19 15 L35 24 L19 33 Z" fill="#fff"/></svg>'
 MAP_SVG = ('<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4c-8 0-14 6-14 14 0 10 14 26 14 26s14-16 '
            '14-26c0-8-6-14-14-14z"/><circle cx="24" cy="18" r="5" fill="#fff"/></svg>')
@@ -437,17 +445,17 @@ def _render(node: LayoutNode, parent_layout: str, anchors: dict[str, str], link_
         return f"<div{_attrs(node, f'group {box}', parent_layout)}>{inner}</div>"
     if t == "heading":
         level = min(max(int(node.props.get("level", 2)), 1), 4)
-        return f"<h{level}{_attrs(node, 'heading', parent_layout)}>{_text(node)}</h{level}>"
+        return f"<h{level}{_attrs(node, 'heading', parent_layout)}>{_content(node)}</h{level}>"
     if t == "paragraph":
-        return f"<p{_attrs(node, 'paragraph', parent_layout)}>{_text(node)}</p>"
+        return f"<p{_attrs(node, 'paragraph', parent_layout)}>{_content(node)}</p>"
     if t == "button":
         if in_form:
-            return f'<button type="submit"{_attrs(node, "btn", parent_layout)}>{_text(node)}</button>'
+            return f'<button type="submit"{_attrs(node, "btn", parent_layout)}>{_content(node)}</button>'
         href, current = _href(link_targets.get(node.id))
-        return f'<a href="{href}"{current}{_attrs(node, "btn", parent_layout)}>{_text(node)}</a>'
+        return f'<a href="{href}"{current}{_attrs(node, "btn", parent_layout)}>{_content(node)}</a>'
     if t == "link":
         href, current = _href(link_targets.get(node.id))
-        return f'<a href="{href}"{current}{_attrs(node, "link", parent_layout)}>{_text(node)}</a>'
+        return f'<a href="{href}"{current}{_attrs(node, "link", parent_layout)}>{_content(node)}</a>'
     if t == "logo":
         mark = (f'<img class="logo-image" src="{escape(logo_image, quote=True)}" alt="">'
                 if logo_image else '<span class="logo-mark"></span>')

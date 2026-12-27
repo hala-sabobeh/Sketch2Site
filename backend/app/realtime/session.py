@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from app.config import settings
 from app.db.database import db_session
 from app.db.models import ChatMessage, Project, PublishedSite, SiteOrder, Version
+from app.live_values import fill
 from app.pipeline import site_pages
 from app.pipeline.compose import compose, prune_overlay
 from app.pipeline.layout_to_html import render_html
@@ -24,6 +25,11 @@ log = logging.getLogger("sketch2site.session")
 
 CHAT_LABEL = "Chat:"
 UNDONE_LIMIT = 5
+
+
+def _has_live(node: LayoutNode) -> bool:
+    return "live" in node.props or any(_has_live(child) for child in node.children)
+
 
 class ProjectSession:
     def __init__(self, project: Project):
@@ -75,12 +81,19 @@ class ProjectSession:
         return {
             "type": kind,
             "seq": self.seq,
-            "html": render_html(tree, self.theme_id, page, self.project_id, self.preview_page),
+            "html": fill(render_html(tree, self.theme_id, page, self.project_id, self.preview_page), self.project_id),
             "pages": site_pages.listing(page),
             "page": self.preview_page,
             "layout": tree.model_dump(exclude_defaults=True),
         }
 
+
+    async def tables_changed(self, **details: Any) -> None:
+        """The Data panel reloads, and a preview that shows live numbers is drawn again."""
+        await self.broadcast({"type": "tables.changed", **details})
+        tree, _ = self.composed()
+        if self.sockets and _has_live(tree):
+            await self.broadcast(await asyncio.to_thread(self.preview_payload, "preview.update"))
 
     async def broadcast(self, message: dict[str, Any]) -> None:
         dead = []

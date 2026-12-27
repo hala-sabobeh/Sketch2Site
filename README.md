@@ -10,21 +10,22 @@ The language models never write the final page directly. They produce validated 
 
 [![Hala's Café demo preview](demo/halas-cafe-preview.gif)](demo/halas-cafe-demo.mp4)
 
-**[Watch the café demo (about 4 minutes, MP4)](demo/halas-cafe-demo.mp4).** A café on Al-Irsal Street, Ramallah, starts from a hand-drawn layout:
+**[Watch the café demo (about 6 minutes, MP4)](demo/halas-cafe-demo.mp4).** A café on Al-Irsal Street, Ramallah, starts from a hand-drawn layout:
 
 1. Boxes drawn on the canvas appear in the preview as they are drawn, and a box reading "Map: Al-Irsal Street, Ramallah" becomes a Google map.
-2. The logo is added, then one brief with the menu, prices, hours and the look (cream and espresso, italic serif headings, pill buttons, rounded cards) turns the drawing into the site: a split hero, highlights, drink and sweet cards, reviews and a visit section.
+2. The logo is added, then one brief with the menu, prices, hours and the look (white with blush pink, italic serif headings, pill buttons, rounded cards) turns the drawing into the site: a split hero, highlights, drink and sweet cards, reviews and a visit section.
 3. The site is split into five pages (home, menu, gallery, about us, contact), each with its own address.
 4. Attached photos go where they belong: the hero image, each drink and sweet card, and a gallery grid.
 5. A photo of a printed drinks menu is read and added to the menu page with its prices.
 6. A Wikipedia link becomes a section on the tradition of Arabic coffee.
 7. A question about Instagram posts is answered without changing the page.
-8. A booking form reuses the phone, address and hours given earlier.
-9. A dark theme is undone, and the next request keeps the light design.
-10. The styles, an order cart, the version history, Arabic translation and the phone view.
-11. The site is approved, published, toured page by page, and a customer order reaches the inbox.
+8. A booking form takes at most 12 guests at each date and time, and the bookings are kept in the Data panel.
+9. The knafeh card shows how many trays are left today. The owner adds 12 trays in the Data panel and the number appears on the page.
+10. A dark theme is undone, and the next request keeps the light design.
+11. The styles, an order cart, the version history, Arabic translation and the phone view.
+12. The site is approved, published and toured page by page. The live menu shows the trays left, a customer books a table from the contact page, and the booking appears in the Data panel.
 
-Waiting for the models is sped up. The café, phone number and reviews are made up. Photos from Wikimedia Commons: [Latte art on cappuccino](https://commons.wikimedia.org/wiki/File:Latte_art_on_cappuccino_(Unsplash).jpg) (CC0), [A dallah of Arabic coffee](https://commons.wikimedia.org/wiki/File:A_dallah_of_Arabic_coffee.jpg) (CC BY 2.0), [Knafeh khishneh](https://commons.wikimedia.org/wiki/File:Knafeh_khishneh.jpg) (CC BY-SA 4.0), [Zaatar Mankousheh](https://commons.wikimedia.org/wiki/File:Zaatar_Mankousheh.jpg) (CC BY-SA 4.0), [Homemade Mint Lemonade](https://commons.wikimedia.org/wiki/File:Homemade_Mint_Lemonade,Bangladesh.jpg) (CC BY-SA 4.0), [Cappuccino latte art](https://commons.wikimedia.org/wiki/File:Cappuccino_latte_art_20260712_-_02.jpg) (CC BY-SA 4.0) and [Red date walnut cakes](https://commons.wikimedia.org/wiki/File:Red_date_walnut_cakes.jpg) (CC0).
+Waiting for the models and scrolling through long pages are sped up. The café, phone number and reviews are made up. Photos from Wikimedia Commons: [Latte art on cappuccino](https://commons.wikimedia.org/wiki/File:Latte_art_on_cappuccino_(Unsplash).jpg) (CC0), [A dallah of Arabic coffee](https://commons.wikimedia.org/wiki/File:A_dallah_of_Arabic_coffee.jpg) (CC BY 2.0), [Knafeh khishneh](https://commons.wikimedia.org/wiki/File:Knafeh_khishneh.jpg) (CC BY-SA 4.0), [Zaatar Mankousheh](https://commons.wikimedia.org/wiki/File:Zaatar_Mankousheh.jpg) (CC BY-SA 4.0), [Homemade Mint Lemonade](https://commons.wikimedia.org/wiki/File:Homemade_Mint_Lemonade,Bangladesh.jpg) (CC BY-SA 4.0), [Cappuccino latte art](https://commons.wikimedia.org/wiki/File:Cappuccino_latte_art_20260712_-_02.jpg) (CC BY-SA 4.0) and [Red date walnut cakes](https://commons.wikimedia.org/wiki/File:Red_date_walnut_cakes.jpg) (CC0).
 
 ### Home décor shop: built from the chat
 
@@ -57,6 +58,8 @@ Photos in the demo come from Wikimedia Commons: [Hebron glass display](https://c
 - **Builds first, asks later:** vague requests such as "I want a website" or "make it better" get a working result right away, with clear placeholders for missing details and clickable next edits. If the assistant says it changed the page but sent no change, it is asked again, and the user is told plainly when nothing changed.
 - **Branding and navigation:** upload a logo, and generated navbar links jump to their matching sections.
 - **Working order forms:** forms on published sites save submissions to the builder's Orders inbox, with a notice and a count of orders that are still new. Each order can be marked done or cancelled, and reopened. This does not process payments.
+- **Bookings and stock:** each site can keep its own tables, such as bookings and stock, in a Data panel with editing, paging and a CSV download. Ask the chat for "a booking form, at most 6 guests per time" and it creates the table, its rules and the form. Visitors add rows only through forms and never see other people's rows. A capacity rule refuses a booking when a slot is full, and a stock rule takes each order from stock and refuses it when there is not enough; cancelling gives the places or stock back. Refusals are shown in the visitor's language.
+- **Live numbers:** text such as "Knafeh: {left} left today" or "Friday 8 pm: {left} places left" shows the current count each time the page opens, and "Sold out" or "Fully booked" when nothing is left. The server fills the numbers in, so published pages still run no scripts.
 - **Interactive widgets:** carts with live totals, countdowns, quizzes and calculators run in an isolated sandbox with no storage access. Their requests to other sites are blocked, and code that tries to reach outside is refused. Checkout is trial only, with no real payment.
 - **Photos:** Add photo uploads a picture from your device and places it on the page in one step. A photo can also come from an https link or a linked page.
 - **YouTube and Google Maps:** paste a YouTube link or an address and the video plays, or the map shows, inside the page. Only these two embeds are allowed; every other frame is removed before publishing, and the page's security policy allows frames from these hosts only.
@@ -91,6 +94,7 @@ There are no user accounts yet. Each site has a secret owner token, stored in th
 - **Another device:** the Sites panel copies a private link. Anyone with that link can edit the site, so treat it like a password.
 - **Older projects:** projects without a saved token do not open automatically. Run `python -m app.owner_link` in `backend` to list projects, and `python -m app.owner_link <id>` to print a private link.
 - **Limits:** orders, chat, new sites, uploads and daily model calls are rate limited in memory, per process. Behind a reverse proxy, run Uvicorn with `--proxy-headers` and a trusted `--forwarded-allow-ips` so limits apply to visitors rather than to the proxy.
+- **Visitor data:** details that visitors send through forms, bookings and orders included, are deleted automatically after 90 days. Rows the owner adds, such as stock items, are kept. Table fields for card numbers, security codes or passwords are refused. Simultaneous bookings for one site are checked one at a time, so a slot never takes more than its limit.
 - **Known gap:** a widget's scripts run in a browser sandbox, and no browser policy can stop a page from navigating itself. A determined site owner could hide such code from the check and send a visitor to another address with what they typed in that widget. Run widgets only for sites you trust until accounts and moderation exist.
 - **Link reading:** the server checks every address it fetches, including after each redirect, and refuses local and private ones. The name is resolved again when connecting, so a site that changes its address between the check and the request could still reach a private address; run the app behind a firewall that blocks internal traffic from it.
 
@@ -283,6 +287,8 @@ Run `pip install -r requirements.txt` again. The database is migrated automatica
 | `CHATS_PER_MINUTE` | `20` | Chat messages per minute, per site |
 | `PROJECTS_PER_HOUR` | `30` | New sites per hour, per address |
 | `MAX_SHAPES` | `1000` | Most shapes in one drawing |
+| `VISITOR_DATA_DAYS` | `90` | Days that visitors' details are kept |
+| `MAX_TABLES_PER_SITE`, `MAX_RECORDS_PER_TABLE` | `20`, `5000` | Size limits for site tables |
 | `MAX_VERSIONS_PER_PROJECT` | `50` | Versions kept per site, along with the current, approved and published ones |
 
 Model lists are in `backend/app/config.py`. For chat, the app tries `nvidia/nemotron-3.5-super-vl:free`, then `nvidia/nemotron-3-ultra-550b-a55b:free`, and then `deepseek/deepseek-v4-flash`. The last one is a low-cost paid model, used only when the free models fail or their daily limit is reached; a site build cost about $0.001 in testing. To stay free only, remove it from the list. In testing, a full site took about 6 to 12 seconds with the first model, compared with about 50 seconds or more with reasoning on. Model availability, speed, and quality can change over time.
@@ -296,7 +302,7 @@ To run locally with Ollama, pull the models listed in `OLLAMA_MODELS` and set `P
 | Direction | Messages |
 |---|---|
 | Client to server | `auth` (always first), `chat.message`, `shapes.snapshot`, `shapes.diff`, `canvas.idle`, `brand.logo`, `editor.claim`, `ping` |
-| Server to client | `session.state`, `editor.status`, `preview.instant`, `preview.ai`, `preview.update`, `ai.status`, `chat.reply`, `canvas.load`, `versions.changed`, `orders.changed`, `error` |
+| Server to client | `session.state`, `editor.status`, `preview.instant`, `preview.ai`, `preview.update`, `ai.status`, `chat.reply`, `canvas.load`, `versions.changed`, `orders.changed`, `tables.changed`, `error` |
 
 One tab edits a site at a time. Other tabs are view only until they send `editor.claim`.
 
@@ -308,6 +314,11 @@ One tab edits a site at a time. Other tabs are view only until they send `editor
 | `POST /api/projects/summaries` | Describe the projects whose tokens are supplied |
 | `POST /api/projects/{id}/images` | Upload a photo |
 | `GET /api/projects/{id}/orders` | Read orders, newest first, with `?before=` for older pages |
+| `GET`, `POST /api/projects/{id}/tables`, `DELETE .../tables/{name}` | List, create and delete site tables |
+| `PUT /api/projects/{id}/tables/{name}/rules` | Set a table's visitor, capacity and stock rules |
+| `GET`, `POST`, `PATCH`, `DELETE .../tables/{name}/records` | Read and change rows, newest first, with `?before=` |
+| `GET .../tables/{name}/export.csv` | Download a table |
+| `POST /api/public/records/{id}/{table}` | A visitor's form, checked against the table's rules |
 | `GET`, `POST /api/projects/{id}/versions` | List and save versions |
 | `POST /api/projects/{id}/versions/{vid}/restore` | Restore a version |
 | `POST /api/projects/{id}/undo` | Go back one version |
@@ -328,6 +339,8 @@ backend/
     llm/        Provider client, prompts, cache
     ml/         Trained models and the code that runs them
     limits.py   Rate limits
+    live_values.py  Live numbers in published pages
+    site_data.py, site_rules.py, site_setup.py  Site tables, their rules, and tables the chat creates
     pipeline/   Layout, edits, composition, rendering, themes, contrast, sanitizers
     publish/    Local site publishing
     realtime/   WebSocket handling, sessions, AI scheduling
@@ -349,7 +362,7 @@ demo/           Demo video and preview
 
 - Publishing serves sites from this backend. Hosting them publicly needs a server, a domain and TLS, as described above.
 - There are no user accounts yet, so access depends on the owner token and private links.
-- New orders appear inside the app. There are no email or SMS notifications.
+- New orders and bookings appear inside the app. There are no email or SMS notifications, and bookings are not tied to payments.
 - Generated image areas stay placeholders until a photo is uploaded or linked; there is no image generation.
 - The drawing and request models are trained on generated sketches and hand-written messages, not on real users' work, so their accuracy on real use is still to be measured.
 - Photo matching cannot tell very similar dishes apart, such as knafeh and manakish, so it leaves those to the chat.

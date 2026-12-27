@@ -136,6 +136,7 @@ class NodePatch(BaseModel):
     css: dict[str, str] = Field(default_factory=dict)
     html: str | None = None
     hidden: bool = False
+    props: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("style", mode="before")
     @classmethod
@@ -149,7 +150,7 @@ class NodePatch(BaseModel):
 
     def is_empty(self) -> bool:
         return (self.type is None and self.text is None and not self.style and not self.css
-                and self.html is None and not self.hidden)
+                and self.html is None and not self.hidden and not self.props)
 
 
 class Addition(BaseModel):

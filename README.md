@@ -237,7 +237,7 @@ GitHub Actions runs these, the production build and the Docker build on every pu
 
 ### Chat quality check
 
-`backend/evals/chat_cases.json` holds 64 chat requests: page edits, maps and videos, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups, attached images and links from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, and claims of changes that did not happen.
+`backend/evals/chat_cases.json` holds 71 chat requests: page edits, maps and videos, bookings and stock tables, new sites, questions, general topics, requests the platform cannot do, harmful requests, vague messages, follow-ups, attached images and links from `backend/evals/images`, in English, Arabic and Arabizi. The runner sends each one to the real model on a temporary database and checks whether the page changed when it should, whether questions were answered without touching the page, the reply language, the tables and rules a request should create, and claims of changes that did not happen.
 
 ```powershell
 cd backend

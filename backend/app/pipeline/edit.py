@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.llm.client import LLMClient, LLMError
+from app.live_values import live_spec
 from app.llm.prompts import ASK_SYSTEM, CHAT_SYSTEM, outline, page_summary
 from app.ml import request_model
 from app.pipeline import site_pages
@@ -18,6 +19,7 @@ from app.pipeline.themes import THEMES
 from app.pipeline.custom_html import MAX_HTML, safe_image_src
 from app.pipeline.safe_css import clean_declarations
 from app.pipeline.widget_policy import widget_code_allowed, widget_refusal
+from app.site_data import NAME_PATTERN
 from app.schemas import (CONTAINER_TYPES, NODE_TYPES, Addition, LayoutNode, Move, NodePatch, Overlay,
                          PageStyle, clean_style, is_sensitive_field)
 
@@ -295,7 +297,9 @@ FIX_NOTE = ("Some edits in your answer to this message did not apply:\n{problems
             "The current page above already includes the edits that worked. Send only the edits that finish "
             "the request, using ids from the current page. Keep \"reply\" to one short sentence.")
 KNOWN_OPS = {"css", "style", "reset", "html", "text", "retype", "remove", "add", "move", "title", "pages",
-             "description", "theme", "undo", "facts"}
+             "description", "theme", "undo", "facts", "table", "connect", "live"}
+LIVE_TYPES = {"heading", "paragraph", "button", "link"}
+TABLE_NAME_RE = re.compile(NAME_PATTERN)
 
 
 def clean_facts(raw: object) -> dict[str, str]:
@@ -369,7 +373,7 @@ def translation_target(message: str) -> str | None:
     return None
 
 
-def _letters(text: str) -> tuple[int, int]:
+def letter_counts(text: str) -> tuple[int, int]:
     arabic = sum("؀" <= ch <= "ۿ" for ch in text)
     latin = sum(ch.isascii() and ch.isalpha() for ch in text)
     return arabic, latin
@@ -384,7 +388,7 @@ def untranslated(tree: LayoutNode, target: str) -> list[tuple[str, str]]:
         if node.type in {"widget", "map", "video", "image"}:
             continue
         words = " ".join((HTML_TAG_RE.sub(" ", node.html) if node.html else node.text or "").split())
-        arabic, latin = _letters(words)
+        arabic, latin = letter_counts(words)
         behind = latin > arabic if target == "Arabic" else arabic > latin
         if behind and max(arabic, latin) >= 4:
             found.append((node.id, words[:160]))
@@ -491,7 +495,7 @@ def section_list(tree: LayoutNode) -> str:
 
 
 def ask_messages(tree: LayoutNode, history: list[dict], message: str,
-                 facts: dict[str, str] | None = None) -> list[dict]:
+                 facts: dict[str, str] | None = None, tables: str = "") -> list[dict]:
     msgs: list[dict] = [{"role": "system", "content": ASK_SYSTEM}]
     for m in history[-HISTORY_LIMIT:]:
         msgs.append({"role": "assistant" if m["role"] == "assistant" else "user",
@@ -500,6 +504,8 @@ def ask_messages(tree: LayoutNode, history: list[dict], message: str,
                f"Sections on the page, with excerpts:\n{section_list(tree)}\n\n")
     if facts:
         request += facts_note(facts) + "\n\n"
+    if tables:
+        request += tables + "\n\n"
     msgs.append({"role": "user", "content": request + f"User: {message}"})
     return msgs
 
@@ -848,7 +854,7 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
         if is_sensitive_field(f"{text or ''} {props.get('name') or ''}"):
             return None
         input_type = props.get("input_type")
-        if input_type in {"text", "email", "tel", "number", "checkbox"}:
+        if input_type in {"text", "email", "tel", "number", "checkbox", "date", "time"}:
             node.props["input_type"] = input_type
         name = props.get("name")
         if isinstance(name, str) and name.strip():
@@ -867,6 +873,10 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
     if node_type == "heading":
         level = spec.get("level")
         node.props["level"] = level if isinstance(level, int) and 1 <= level <= 4 else (1 if depth == 1 else 2)
+    if node_type == "form" and (table := _table_name(spec.get("table"))):
+        node.props["table"] = table
+    if node_type in LIVE_TYPES and (live := _live(spec.get("live"))):
+        node.props["live"] = live
     if node_type in {"section", "card", "form"}:
         node.props["min_h"] = 0
     if node_type == "image":
@@ -877,6 +887,15 @@ def _build_node(spec: Any, depth: int, budget: list[int]) -> LayoutNode | None:
             if built is not None:
                 node.children.append(built)
     return node
+
+
+def _table_name(value: object) -> str | None:
+    return value if isinstance(value, str) and TABLE_NAME_RE.fullmatch(value) else None
+
+
+def _live(value: object) -> dict | None:
+    spec = live_spec({"live": value})
+    return spec.model_dump(exclude_none=True) if spec is not None else None
 
 
 def _only_outer_box(op: dict) -> bool:
@@ -949,6 +968,8 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
     widgets = {n.id for n in tree.walk() if n.type == "widget"}
     images = {n.id for n in tree.walk() if n.type == "image"}
     holders = {n.id for n in tree.walk() if n.type in PHOTO_HOLDERS}
+    forms = {n.id for n in tree.walk() if n.type == "form" and not n.html}
+    texts = {n.id for n in tree.walk() if n.type in LIVE_TYPES and not n.html}
     shared ={n.type for n in tree.children if n.type in site_pages.SHARED_TYPES}
     budget = [MAX_ADDED_NODES]
 
@@ -1047,6 +1068,15 @@ def apply_edits(edits: list[dict], user: Overlay, tree: LayoutNode) -> ApplyResu
                         home.sections.append(node.id)
                     ids.update(n.id for n in node.walk())
                     ok = True
+            elif kind == "connect" and target in forms and (table := _table_name(op.get("table"))):
+                patch_for(target).props["table"] = table
+                ok = True
+            elif kind == "live" and target in texts and (live := _live(op.get("live"))):
+                patch = patch_for(target)
+                patch.props["live"] = live
+                if isinstance(op.get("text"), str) and op["text"].strip():
+                    patch.text = op["text"].strip()[:2000]
+                ok = True
             elif kind == "move" and target in ids and target != "page":
                 ok = _move(user, tree, target, op, ids)
             elif kind == "facts":

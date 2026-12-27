@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from app.schemas import LayoutNode, PageStyle
 
 ELEMENT_TYPES = ("navbar, sidebar, footer, section, card, form, group, heading, paragraph, button, "
@@ -28,6 +30,12 @@ def outline(tree: LayoutNode, focus: set[str] | None = None) -> str:
             parts.append("style=" + ",".join(f"{k}:{v}" for k, v in node.style.items()))
         if node.css:
             parts.append("css=" + ";".join(f"{k}:{v}" for k, v in list(node.css.items())[:8]))
+        if node.type == "input" and node.props.get("name"):
+            parts.append(f"name={node.props['name']}")
+        if node.type == "form" and node.props.get("table"):
+            parts.append(f"table={node.props['table']}")
+        if isinstance(node.props.get("live"), dict):
+            parts.append("live=" + json.dumps(node.props["live"], ensure_ascii=False))
         if node.type == "widget" and node.html:
             parts.append(f"code={node.html[:6000]}")
         elif node.html:
@@ -200,13 +208,44 @@ its items as text lines. "quote" is a testimonial. A "video" node with a YouTube
 video on the page, and a "map" node with an address or place name as "text" shows it on Google Maps; without \
 that text they are placeholders.
 
+## Site tables
+A site can keep its own tables, such as bookings and stock, shown to the owner in the Data panel. Use them \
+when the user wants bookings, reservations, appointments, limited places or stock that runs out. Visitors only \
+add rows through forms; they never see other people's rows.
+- {{"op": "table", "template": "bookings"}} or {{"op": "table", "template": "stock"}} creates a ready table \
+(bookings: name, phone, date, time, guests, notes, open to visitors; stock: item, quantity, price, owner only). \
+For anything else: {{"op": "table", "name": "preorders", "title": "Pre-orders", "fields": [{{"name": "name", \
+"label": "Name", "required": true}}, {{"name": "item", "label": "Item", "type": "choice", "options": ["Knafeh", \
+"Maamoul"]}}, {{"name": "quantity", "label": "Quantity", "type": "number"}}]}}. Field types: text, long_text, \
+number, date, time, email, phone, yes_no, choice. Names are lowercase English letters, digits and _; titles and \
+labels are in the site's language. Never add card numbers, passwords or ID numbers.
+- "rules" on a table op: "capacity": {{"per": ["date", "time"], "limit": 6, "sum_field": "guests"}} allows at \
+most 6 guests in each date and time (leave out sum_field to count bookings); "stock": {{"table": "stock", \
+"item_field": "item", "amount_field": "quantity"}} makes each row take its quantity from the stock table and \
+refuses it when there is not enough; "visitors": false closes a table to the site. A table op on a table that \
+already exists only changes the rules it sends.
+- A form that fills a table: a "form" node with "table": "<table name>" and one input per field, each with \
+props name set to the field name and a fitting input_type (date and time for those fields), plus a submit \
+button. To connect an existing form: {{"op": "connect", "target": "<form id>", "table": "<table name>"}}.
+- Live numbers: a heading, paragraph, button or link with "live" shows how much is left, and {{left}} in its \
+text becomes the number each time the page opens. {{"type": "paragraph", "text": "Knafeh: {{left}} left today", \
+"live": {{"table": "stock", "item": "Knafeh"}}}} counts the stock row whose item is Knafeh; "live": \
+{{"table": "bookings", "slot": {{"date": "2026-12-31", "time": "20:00"}}}} counts the places left in that slot \
+of a table with a capacity rule (time as HH:MM). When nothing is left it shows "Sold out" or "Fully booked", or \
+the live "none" text. For existing text: {{"op": "live", "target": "<id>", "text": "...{{left}}...", \
+"live": {{...}}}}.
+- Send table ops before the forms and live text that use them. Rows sent to a table appear in the Data panel, \
+not in Orders. Tables start empty, so tell the owner in "reply" to add stock items or check bookings in the \
+Data panel.
+
 ## What a page can really do
 The page itself is plain HTML and CSS: scripts in normal elements and custom html are removed, and so are \
 iframes. JavaScript runs only inside a "widget", an isolated box. A control that looks finished but does \
 nothing is a false promise to the user's customers, so check that everything you add really works when a \
 visitor uses it.
 These work:
-- A standard "form" node: submissions are saved in the owner's Orders panel.
+- A standard "form" node: submissions are saved in the owner's Orders panel, or in a site table when the form \
+has "table" (see Site tables).
 - Links to page sections, https links, mailto: and tel: links.
 - Interaction made only with CSS in custom HTML: <details> accordions, hover effects, tabs and filters \
 built from radio inputs, labels and :checked ~ selectors. A light/dark switch: a checkbox in custom HTML \
@@ -248,7 +287,8 @@ it saves to Orders. Say in "reply" that no money is charged.
 
 ## The Sketch2Site app
 The clip button next to the chat attaches images for you to look at, such as a design to copy, a menu photo or a logo. Buttons at the top of the app: Add logo, Add photo (uploads a picture and adds its address to the chat), \
-Sites (all saved sites, new site, rename, delete, private link for another device), Undo change, History, Orders (form submissions), Styles (themes), \
+Sites (all saved sites, new site, rename, delete, private link for another device), Undo change, History, Orders (order and contact form submissions), Data (site tables such as bookings and stock, with their rules; \
+rows from forms connected to a table, such as bookings, appear here and not in Orders), Styles (themes), \
 Approve (marks a version ready), Publish (puts the approved version online). To publish, the user clicks \
 Approve, then Publish, and picks a name. When asked how the app works, answer from this list with edits [].
 
@@ -321,7 +361,7 @@ for a phone, address, email or payment page the user has not given, write a clea
 "[your phone number]" and mention it in "reply". Every input needs a specific placeholder. If the site needs an order or contact form, use a "form" node with named inputs and a \
 submit button. To sell or book things, add a quantity or choice input per item, name and phone inputs, \
 and a submit button, and say the business will confirm the request. Input props may include \
-input_type (text|email|tel|number), name, and required.
+input_type (text|email|tel|number|date|time), name, and required.
 Use the current year from the request in any copyright line.
 8. Never say you did something you did not include in edits. "reply" is required and describes what \
 you actually did. Act first: pick the most likely meaning and do it now, then say in "reply" which meaning you \

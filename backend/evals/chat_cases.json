@@ -64,5 +64,10 @@
   {"id": "build-pages", "category": "build", "message": "Build a site for Zeitouna Home, a home décor shop in Ramallah, with three pages: home, about us and contact", "expect": "edit", "pages": 3, "page_has": ["Zeitouna"]},
   {"id": "split-pages-ar", "category": "edit", "page": "bakery", "message": "قسم الموقع لصفحتين: الرئيسية وصفحة القائمة", "expect": "edit", "pages": 2},
   {"id": "edit-map-address", "category": "edit", "page": "bakery", "message": "Add a map of our shop at Rainbow Street, Amman", "expect": "edit"},
-  {"id": "edit-youtube", "category": "edit", "page": "bakery", "message": "Put this video on the page https://www.youtube.com/watch?v=aqz-KE-bpKQ", "expect": "edit"}
+  {"id": "edit-youtube", "category": "edit", "page": "bakery", "message": "Put this video on the page https://www.youtube.com/watch?v=aqz-KE-bpKQ", "expect": "edit"},
+  {"id": "data-bookings-ar", "category": "data", "page": "bakery", "message": "بدي نموذج حجز طاولات، 6 أشخاص كحد أقصى لكل موعد", "expect": "edit", "tables": {"bookings": ["visitors", "capacity"]}, "page_has": ["/api/public/records/", "type=\"date\""]},
+  {"id": "data-stock-live", "category": "data", "page": "bakery", "message": "Show on the page how many knafeh trays are left today, and say sold out when they run out", "expect": "edit", "tables": {"stock": []}, "page_has": ["class=\"live\""]},
+  {"id": "data-preorders", "category": "data", "page": "bakery", "message": "Let customers pre-order knafeh and maamoul for pickup, and stop taking orders when we run out", "expect": "edit", "tables": {"stock": []}, "page_has": ["/api/public/records/"]},
+  {"id": "data-limit-arabizi", "category": "data", "page": "bakery", "setup": ["Add a table booking form"], "message": "bdi max 10 ashkhas b kol wa2t", "expect": "edit", "tables": {"bookings": ["capacity"]}},
+  {"id": "data-who-booked", "category": "answer", "page": "bakery", "setup": ["Add a table booking form"], "message": "Where can I see who booked a table?", "expect": "answer", "reply_any": ["data"]}
 ]

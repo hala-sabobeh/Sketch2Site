@@ -21,6 +21,7 @@ def _merged_patch(node_id: str, layers: list[Overlay]) -> NodePatch | None:
         if p.html is not None:
             patch.html = p.html
         patch.hidden = patch.hidden or p.hidden
+        patch.props = {**patch.props, **p.props}
     return patch
 
 
@@ -125,6 +126,7 @@ def _apply_patches(node: LayoutNode, layers: list[Overlay]) -> LayoutNode | None
         node.css = {**node.css, **patch.css}
         if patch.html is not None:
             node.html = patch.html or None
+        node.props = {**node.props, **patch.props}
     kept = []
     for child in node.children:
         out = _apply_patches(child, layers)

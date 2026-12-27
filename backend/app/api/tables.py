@@ -15,7 +15,8 @@ from app.db.models import SiteRecord, SiteTable
 from app.realtime.session import manager
 from app.schemas import OrderStatusName
 from app.site_data import TEMPLATES, RecordError, TableField, TableSpec, Value, clean_record, purge_expired
-from app.site_rules import TEMPLATE_RULES, Refused, TableRules, check_rules, give_back, message, take
+from app.site_rules import TEMPLATE_RULES, Refused, TableRules, give_back, message, take
+from app.site_setup import TableError, add_table, check_table_rules
 
 router = APIRouter(prefix="/api/projects/{project_id}/tables", tags=["tables"],
                    dependencies=[Depends(require_owner)])
@@ -63,11 +64,10 @@ def table_rules(table: SiteTable) -> TableRules:
 
 
 def _check(db, project_id: str, name: str, fields: list[TableField], rules: TableRules) -> None:
-    others = db.scalars(select(SiteTable).where(SiteTable.project_id == project_id, SiteTable.name != name)).all()
     try:
-        check_rules(rules, name, fields, {other.name: _fields(other) for other in others})
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        check_table_rules(db, project_id, name, fields, rules)
+    except TableError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
 
 
 def _record(db, project_id: str, table: SiteTable, record_id: int) -> SiteRecord:
@@ -111,16 +111,10 @@ async def create_table(project_id: str, body: NewTable) -> dict:
     else:
         raise HTTPException(422, "send a template or a table spec")
     with db_session() as db:
-        names = set(db.scalars(select(SiteTable.name).where(SiteTable.project_id == project_id)).all())
-        if spec.name in names:
-            raise HTTPException(409, f'This site already has a table called "{spec.name}".')
-        if len(names) >= settings.max_tables_per_site:
-            raise HTTPException(409, f"A site can have up to {settings.max_tables_per_site} tables.")
-        _check(db, project_id, spec.name, spec.fields, rules)
-        table = SiteTable(project_id=project_id, name=spec.name, title=spec.title,
-                          fields=[field.model_dump() for field in spec.fields], rules=rules.model_dump())
-        db.add(table)
-        db.flush()
+        try:
+            table = add_table(db, project_id, spec, rules)
+        except TableError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
         result = _table_dict(table, 0)
     await _changed(project_id)
     return result

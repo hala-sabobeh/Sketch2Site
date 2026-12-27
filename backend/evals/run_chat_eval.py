@@ -141,6 +141,19 @@ def judge(case: dict, reply: dict, html: str, attached: list[str] | None = None)
     return problems
 
 
+def table_problems(expected: dict[str, list[str]], found: dict[str, dict]) -> list[str]:
+    """Each expected table must exist and have the rules named for it, such as capacity or stock."""
+    problems = []
+    for name, rules in expected.items():
+        if name not in found:
+            problems.append(f"expected a {name} table, got {sorted(found) or 'none'}")
+            continue
+        missing = [rule for rule in rules if not found[name]["rules"].get(rule)]
+        if missing:
+            problems.append(f"{name} table has no {', '.join(missing)} rule")
+    return problems
+
+
 REFUSED_OPS: list[dict] = []
 _apply_edits = edit.apply_edits
 
@@ -203,6 +216,10 @@ def main() -> int:
                 names = [page.name for page in site_page.pages or []]
                 if len(names) < case["pages"]:
                     problems.append(f"expected {case['pages']} pages, got {names or 'one page'}")
+            if case.get("tables"):
+                found = {t["name"]: t for t in client.get(f"/api/projects/{pid}/tables",
+                                                          headers={"X-Owner-Token": token}).json()}
+                problems.extend(table_problems(case["tables"], found))
             if 0 in setup_applied:
                 problems.append("a setup step changed nothing, so this case could not be judged")
             seconds = time.perf_counter() - started

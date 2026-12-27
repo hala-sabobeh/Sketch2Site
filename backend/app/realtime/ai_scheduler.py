@@ -12,6 +12,7 @@ from app.limits import limiter
 from app.pipeline import web_reader
 from app.llm.client import LLMError, StreamInfo, is_free_model, llm, parse_json
 from app.pipeline import ai_enrich, edit
+from app import site_setup
 from app.pipeline.tree_diff import changed_sections, diff_trees
 from app.realtime.session import CHAT_LABEL, ProjectSession, manager
 
@@ -125,10 +126,14 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
     task_name = "chat_vision" if images else "chat"
     readings = await _read_links(session, text)
     context = web_reader.describe(readings)
+    tables = await asyncio.to_thread(site_setup.tables_note, session.project_id)
+    context = "\n\n".join(part for part in (tables, context) if part)
+    arabic, latin = edit.letter_counts(" ".join(n.text or "" for n in tree.walk()))
+    arabic_site = edit.speaks_arabic(text) or arabic > latin
     light = edit.is_plain_question(text, attached)
     log.info("answering with the %s prompt", "short" if light else "full")
     if light:
-        messages = edit.ask_messages(tree, history, text, session.facts)
+        messages = edit.ask_messages(tree, history, text, session.facts, tables)
     else:
         messages = edit.build_messages(tree, page, session.theme_id, history, text, images, attached, context,
                                        session.facts, session.undone)
@@ -155,6 +160,15 @@ async def _run_chat(session: ProjectSession, text: str, attached: tuple[str, ...
             op, removed = edit.strip_invented_images(op, known_text)
             photos_removed += removed
             if removed and op.get("op") == "html":
+                continue
+            if op.get("op") == "table":
+                problem = await asyncio.to_thread(site_setup.table_from_chat, session.project_id, op, arabic_site)
+                if problem:
+                    skipped += 1
+                    problems.append(problem)
+                else:
+                    applied += 1
+                    await session.tables_changed()
                 continue
             if op.get("op") == "facts":
                 learned.update(edit.clean_facts(op.get("facts") if isinstance(op.get("facts"), dict) else op))
